@@ -1,0 +1,21 @@
+/* curve: prior tratteggiata, posterior (stesso colore della figura del PDF), q */
+.w-elbo .axis { stroke: var(--ink-soft); stroke-width: 1; }
+.w-elbo .tick { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 11px; text-anchor: middle; }
+.w-elbo .axname { fill: var(--ink-soft); font-family: var(--font-serif); font-style: italic; font-size: 14px; dominant-baseline: central; }
+.w-elbo .prior { fill: none; stroke: var(--ink-soft); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.w-elbo .post-area { fill: color-mix(in oklab, var(--obs) 22%, transparent); stroke: none; }
+.w-elbo .post-line { fill: none; stroke: var(--obs); stroke-width: 2; }
+.w-elbo .q-area { fill: color-mix(in oklab, var(--accent-soft) 12%, transparent); stroke: none; }
+.w-elbo .q-line { fill: none; stroke: var(--accent); stroke-width: 2.4; }
+.w-elbo .legend { fill: var(--ink); font-family: var(--font-sans); font-size: 12px; dominant-baseline: central; }
+
+/* retta dei valori */
+.w-elbo .nline { stroke: var(--rule); stroke-width: 2; }
+.w-elbo .gap { stroke: var(--obs); stroke-width: 5; stroke-linecap: round; opacity: 0.55; }
+.w-elbo .gap-t { fill: var(--obs); font-family: var(--font-sans); font-size: 12px; text-anchor: middle; }
+.w-elbo .elbo-dot { fill: var(--accent); }
+.w-elbo .px-dot { fill: var(--ink); }
+.w-elbo .val-t { fill: var(--ink); font-family: var(--font-sans); font-size: 12px; text-anchor: middle; }
+.w-elbo .val-t.elbo-t { fill: var(--accent); }
+.w-elbo .clamp { fill: var(--accent); }
+.w-elbo .eq-line + .eq-line { margin-top: 0.2rem; font-size: 0.95rem; }

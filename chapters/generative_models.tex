@@ -1,5 +1,5 @@
 \chapter{Modelli Generativi}\label{chap:generative_models}
-\emph{TODO: scrivere introduzione al capitolo}
+Un modello generativo impara la distribuzione dei dati, e può quindi generare nuovi esempi che li imitano. In questo capitolo partiamo dalla differenza tra apprendimento supervisionato e non supervisionato, e tra modelli discriminativi e generativi. Poi vediamo tre famiglie di modelli generativi. I \textbf{modelli autoregressivi} calcolano la probabilità dei dati in modo esatto, un pixel alla volta. I \textbf{variational autoencoder} ne massimizzano un lower bound, e partono dagli autoencoder, che imparano delle feature senza etichette. Le \textbf{generative adversarial network}, infine, imparano a campionare dai dati senza definirne la probabilità.
 
 \section{Supervised vs Unsupervised Learning}\label{sec:supervised_vs_unsupervised}
 Esistono diversi modi di allenare un modello di ML/DL ma alla base di tutti i metodi di allenamento ci sono i dati. Spesso troviamo i dati in varie forme e i dataset possono essere di diversissima qualità. Ipotizziamo di avere un dataset di immagini di gatti e di cani, e vogliamo allenare un modello per distinguere tra le due classi. La prima ipotesi che uno si può fare è: alleniamo un modello di classificazione che fa un'ipotesi sulla classe di appartenenza dell'immagine, ovvero l'\textbf{etichetta}. Questo è un esempio di \textbf{supervised learning}, in cui il dataset contiene le immagini e le etichette corrispondenti e possiamo descrivere questo modello, dati i dati $X$ e le etichette $Y$, come un modello che approssima la distribuzione condizionata
@@ -608,14 +608,862 @@ dove $\|J\|_F^2 = \sum_{j,d} J_{jd}^2$ è la somma dei quadrati di tutti gli ele
 
 Il termine di regolarizzazione spinge il codice a essere localmente piatto, mentre l'errore di ricostruzione lo costringe a cambiare lungo le direzioni in cui variano davvero i dati. Il risultato è un codice che cattura solo le variazioni importanti dei dati.
 
+\section{Variational Autoencoder}\label{sec:vae}
+Gli autoencoder visti finora imparano delle feature senza etichette, ma non sono modelli generativi: sanno ricostruire un input, non generarne uno nuovo. Si potrebbe pensare di utilizzare il decoder come generatore: scegliamo un codice a caso e lo decodifichiamo. L'intuizione non è nemmeno totalmente sbagliata, ma ci sono due criticità.
+
+La prima riguarda la scelta del codice. L'autoencoder non impone nessuna struttura allo spazio latente, quindi non sappiamo da quale distribuzione campionare: i codici del training set possono occupare una regione qualsiasi, con una forma qualsiasi. La seconda riguarda i codici lontani da quelli del training set. Il decoder non è mai stato addestrato su questi codici, e niente garantisce che li trasformi in immagini realistiche.
+
+Il \textbf{Variational Autoencoder} (VAE) \cite{Kingma2014} risolve il problema con un'interpretazione probabilistica dell'autoencoder. Come un autoencoder, impara delle feature latenti $z$ dai dati grezzi. In più, permette di campionare dal modello per generare nuovi dati. Nella tassonomia della figura~\ref{fig:tassonomia-generativi} è un modello a densità esplicita ma approssimata: definisce $p(x)$, ma non la può calcolare, e ne massimizza un lower bound.
+
+\subsection{Modelli a variabili latenti}\label{sec:variabili-latenti}
+L'ipotesi di partenza è che i dati del training set $\{x^{(i)}\}_{i=1}^m$ siano generati a partire da una rappresentazione $z$ che non osserviamo, detta \textbf{variabile latente}. Pensiamo alle cifre scritte a mano: prima di scrivere, si decide quale cifra disegnare, quanto inclinarla e quanto calcare la penna. Queste scelte sono la variabile latente $z$, e l'immagine $x$ ne è il risultato. La variabile si dice latente perché, data solo l'immagine, non sappiamo quali scelte l'hanno prodotta.
+
+Un modello a variabili latenti descrive la distribuzione congiunta $p(x, z)$ dei dati e delle variabili latenti. La distribuzione dei dati si ottiene marginalizzando rispetto a $z$:
+\[
+    p(x) = \int p(x, z)\, dz = \int p(x \mid z)\, p(z)\, dz
+\]
+dove $p(z)$ è la \textbf{prior} della variabile latente, e $p(x \mid z)$ è la probabilità dei dati dato il codice. Se $z$ è discreta, l'integrale diventa una somma: $p(x) = \sum_z p(x \mid z)\, p(z)$.
+
+È un modo indiretto di descrivere $p(x)$, ma è utile: con espressioni semplici per $p(x \mid z)$ e $p(z)$ si ottengono distribuzioni molto complesse. Un esempio è il Gaussian Mixture Model citato a inizio capitolo. La variabile latente è discreta e sceglie una tra $K$ componenti, la $k$-esima con probabilità $p(z = k) = \pi_k$. Ogni componente è una gaussiana\footnote{Con $\mathcal{N}(x; \mu, \sigma^2)$ indichiamo la densità in $x$ di una gaussiana con media $\mu$ e varianza $\sigma^2$. Nel caso multivariato, con $x \in \mathbb{R}^d$, la media è un vettore e al posto della varianza c'è la matrice di covarianza $\Sigma$: $\mathcal{N}(x; \mu, \Sigma) = \frac{1}{\sqrt{(2\pi)^d |\Sigma|}} \exp\bigl(-\frac{1}{2}(x - \mu)^T \Sigma^{-1} (x - \mu)\bigr)$.}, ovvero $p(x \mid z = k) = \mathcal{N}(x; \mu_k, \sigma_k^2)$. Quindi:
+\[
+    p(x) = \sum_{k=1}^{K} \pi_k\, \mathcal{N}(x; \mu_k, \sigma_k^2)
+\]
+ovvero una somma pesata di gaussiane, che può avere più picchi anche se ogni gaussiana ne ha uno solo.
+
+Nel VAE, invece, la variabile latente è continua. La prior è una gaussiana standard:
+\[
+    p(z) = \mathcal{N}(z; 0, I)
+\]
+e anche $p(x \mid z)$ è una gaussiana, con media e covarianza (diagonale) calcolate da una rete neurale a partire da $z$:
+\[
+    p_\theta(x \mid z) = \mathcal{N}(x; \mu_{x \mid z}, \Sigma_{x \mid z})
+\]
+dove $\theta$ sono i pesi della rete. Questa rete è il \textbf{decoder}, detto anche \textbf{generatore}. A differenza del decoder di un autoencoder, è probabilistico: riceve un codice $z$ e restituisce una distribuzione sui dati, ovvero una media e una varianza per ogni componente di $x$\footnote{Con la covarianza diagonale le componenti di $x$ (ad esempio i pixel) sono indipendenti, dato $z$. Il decoder restituisce quindi $D$ medie e $D$ varianze, dove $D$ è la dimensione dell'input.}. In questo modo $p(x)$ è una somma infinita di gaussiane, una per ogni $z$, pesate dalla prior: è la stessa idea del Gaussian Mixture Model, con infinite componenti.
+
+Ci si potrebbe chiedere come faccia una prior così semplice a descrivere fattori come l'inclinazione o lo spessore di una cifra. In realtà, qualsiasi distribuzione si può ottenere da variabili gaussiane, trasformandole con una funzione abbastanza complessa \cite{Doersch2016}. Ad esempio, la funzione $g(z) = z/10 + z/\|z\|$ trasforma dei punti gaussiani in 2D in un anello (figura~\ref{fig:gauss-anello}).
+
+Il decoder è una rete neurale: i primi layer possono imparare a trasformare $z$ nei fattori latenti che servono, e gli ultimi a disegnare la cifra a partire da questi.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, >=Stealth]
+  % a sinistra 180 campioni di z da N(0, I), a destra gli stessi punti trasformati con g(z) = z/10 + z/||z||
+  \begin{scope}[x=0.6cm, y=0.6cm]
+    \draw[RuleGray] (-3,-3) rectangle (3,3);
+    \draw[RuleGray!60] (-3,0) -- (3,0) (0,-3) -- (0,3);
+    \foreach \x/\y in {-0.80/-1.32, -0.25/0.42, 1.14/0.11, -0.55/-0.78, 0.75/1.63, 0.27/-1.23, -0.96/1.60, 0.20/-1.73, -0.08/-1.16, -0.63/-0.49, -0.71/0.55, -0.06/-0.59, 0.41/0.83, -1.64/-0.26, -0.98/-0.17, -1.29/0.02, -0.04/-0.30, -1.05/-0.40, -1.09/-1.36, 0.22/-1.11, 1.17/0.72, -2.00/0.27, -1.10/0.03, 0.04/-1.99, -0.23/-0.26, 0.96/-1.18, 0.74/-1.10, -0.33/-0.84, 1.45/0.57, 2.43/0.64, 0.84/0.84, -0.61/-0.07, 1.35/-0.40, 0.19/-0.02, 0.61/-0.36, -0.15/0.24, 0.10/-0.86, 0.90/-1.30, -1.20/-1.28, 0.97/-0.36, -0.97/-1.14, 0.42/-1.05, -1.27/0.61, -1.20/-0.32, -0.01/-0.45, -0.05/1.34, -0.52/-1.26, -1.84/-0.20, -0.35/0.27, -0.46/-0.48, -0.72/-0.52, 0.16/-0.38, 0.10/1.90, 0.48/-1.58, 1.73/0.35, -0.94/0.91, 0.02/-0.62, -0.63/-0.99, 0.05/1.07, -0.33/0.42, 1.88/-1.21, 0.26/-0.31, -1.06/-1.03, -0.02/0.43, -0.53/0.05, 0.72/0.30, 0.87/0.46, 0.49/1.83, 0.62/0.13, 0.71/-0.92, -0.34/0.79, 0.63/1.55, 0.01/-1.46, 1.95/1.09, -1.06/1.38, 0.03/-1.81, -0.42/-0.51, 1.59/-0.79, -0.25/-0.28, -0.38/-0.91, 0.22/1.08, 0.62/-0.93, -1.15/0.12, -0.71/-0.63, -1.68/1.95, 0.92/-0.97, 0.91/1.34, -2.39/-0.55, -0.39/0.65, -0.12/-0.23, -0.06/1.85, 2.16/-0.52, -0.93/2.69, -0.98/-0.57, 0.04/0.48, 1.03/0.39, -0.87/0.51, 0.25/1.88, -0.01/-1.34, -1.05/1.45, -0.54/-2.10, -0.58/0.00, 1.19/-1.01, 0.67/0.80, -0.70/-0.19, 1.77/1.72, 0.86/0.33, 1.14/-0.14, -0.10/-0.86, 0.01/-0.08, 2.77/-0.19, 1.27/1.32, -0.19/1.17, -2.18/0.09, 0.86/-2.40, -1.16/1.06, -0.26/-1.10, -0.37/-0.54, 0.72/0.45, -0.28/-0.67, -0.05/1.33, 0.35/0.64, -0.15/-1.29, -0.71/0.65, 0.10/-0.90, -1.62/0.11, -0.34/-0.35, -0.33/0.28, 0.29/0.96, 0.93/1.33, 0.81/-0.34, -0.05/0.49, -0.31/0.55, 1.15/-0.80, -1.77/1.19, 0.02/0.71, -1.33/1.73, 0.74/-0.13, -0.35/0.11, -0.17/-0.28, -1.12/1.26, -0.04/0.07, 0.09/-2.36, 0.53/-0.33, -0.29/0.07, -0.97/0.84, -0.70/-0.90, -0.86/0.16, 0.75/-0.60, -1.51/1.06, -1.07/1.19, -0.05/-0.70, -0.64/0.46, 0.89/-0.20, 0.95/2.09, -0.21/-1.15, -1.05/-1.39, -0.64/-0.72, -1.33/0.53, -2.61/-1.32, 2.02/1.04, 0.52/0.46, 1.77/0.54, 0.08/-1.23, -0.07/-0.73, -0.71/-0.71, -0.04/-0.33, 0.87/-1.33, -0.17/1.86, 0.04/1.20, 1.14/1.32, 0.74/-1.38, -0.27/-0.38, -1.55/-0.46, -1.25/-1.67, 0.21/-0.04, -0.69/-0.95, -0.54/-0.39, -0.41/-0.05, -0.44/0.39} \fill[Accent!75] (\x,\y) circle (1.1pt);
+    \node[above] at (0,3.05) {$z \sim \mathcal{N}(0, I)$};
+  \end{scope}
+  \draw[->, thick, TextGray] (2.1,0) -- node[above] {$g(z) = \frac{z}{10} + \frac{z}{\|z\|}$} (4.9,0);
+  \begin{scope}[xshift=6.8cm, x=1.2cm, y=1.2cm]
+    \draw[RuleGray] (-1.5,-1.5) rectangle (1.5,1.5);
+    \draw[RuleGray!60] (-1.5,0) -- (1.5,0) (0,-1.5) -- (0,1.5);
+    \foreach \x/\y in {-0.60/-0.99, -0.53/0.90, 1.11/0.11, -0.63/-0.90, 0.49/1.07, 0.24/-1.10, -0.61/1.02, 0.14/-1.17, -0.08/-1.11, -0.85/-0.66, -0.86/0.67, -0.11/-1.05, 0.48/0.98, -1.15/-0.18, -1.08/-0.19, -1.13/0.02, -0.13/-1.02, -1.04/-0.39, -0.74/-0.91, 0.22/-1.09, 0.97/0.59, -1.19/0.16, -1.11/0.03, 0.03/-1.20, -0.70/-0.76, 0.73/-0.89, 0.63/-0.94, -0.40/-1.01, 1.08/0.42, 1.21/0.32, 0.79/0.79, -1.05/-0.12, 1.09/-0.32, 1.01/-0.11, 0.92/-0.55, -0.55/0.87, 0.13/-1.08, 0.66/-0.95, -0.80/-0.86, 1.03/-0.39, -0.75/-0.87, 0.41/-1.03, -1.03/0.50, -1.09/-0.29, -0.02/-1.04, -0.05/1.13, -0.43/-1.05, -1.18/-0.13, -0.83/0.63, -0.74/-0.77, -0.88/-0.64, 0.40/-0.96, 0.06/1.19, 0.34/-1.11, 1.15/0.23, -0.81/0.78, 0.03/-1.06, -0.60/-0.94, 0.05/1.11, -0.64/0.83, 1.03/-0.67, 0.67/-0.80, -0.82/-0.80, -0.04/1.04, -1.05/0.11, 1.00/0.41, 0.97/0.52, 0.31/1.15, 1.04/0.22, 0.68/-0.88, -0.43/1.00, 0.44/1.08, 0.01/-1.15, 1.07/0.60, -0.72/0.93, 0.02/-1.18, -0.68/-0.82, 1.05/-0.52, -0.70/-0.76, -0.42/-1.02, 0.22/1.09, 0.62/-0.92, -1.11/0.11, -0.82/-0.73, -0.82/0.95, 0.78/-0.83, 0.65/0.96, -1.21/-0.28, -0.55/0.92, -0.48/-0.91, -0.04/1.18, 1.19/-0.29, -0.42/1.21, -0.96/-0.56, 0.08/1.05, 1.04/0.39, -0.95/0.55, 0.16/1.18, -0.01/-1.13, -0.69/0.96, -0.30/-1.18, -1.06/0.00, 0.88/-0.75, 0.71/0.85, -1.04/-0.28, 0.89/0.87, 1.02/0.39, 1.11/-0.14, -0.12/-1.08, 0.07/-1.01, 1.27/-0.09, 0.82/0.85, -0.18/1.10, -1.22/0.05, 0.42/-1.18, -0.86/0.78, -0.25/-1.08, -0.60/-0.88, 0.92/0.58, -0.42/-0.99, -0.05/1.13, 0.51/0.94, -0.13/-1.12, -0.81/0.74, 0.12/-1.08, -1.16/0.08, -0.73/-0.75, -0.79/0.68, 0.32/1.05, 0.66/0.95, 1.00/-0.42, -0.11/1.04, -0.52/0.93, 0.94/-0.65, -1.01/0.68, 0.03/1.07, -0.74/0.97, 1.06/-0.18, -0.99/0.32, -0.53/-0.89, -0.78/0.87, -0.47/0.89, 0.05/-1.24, 0.90/-0.56, -1.00/0.24, -0.85/0.74, -0.68/-0.88, -1.07/0.20, 0.86/-0.68, -0.97/0.68, -0.77/0.87, -0.08/-1.07, -0.87/0.63, 1.07/-0.24, 0.51/1.12, -0.20/-1.10, -0.71/-0.94, -0.73/-0.82, -1.06/0.42, -1.15/-0.58, 1.09/0.56, 0.80/0.70, 1.13/0.34, 0.07/-1.12, -0.11/-1.07, -0.77/-0.78, -0.14/-1.02, 0.64/-0.97, -0.11/1.18, 0.04/1.12, 0.77/0.89, 0.55/-1.02, -0.60/-0.86, -1.11/-0.33, -0.73/-0.97, 1.00/-0.21, -0.65/-0.91, -0.86/-0.63, -1.03/-0.13, -0.79/0.70} \fill[ObsColor] (\x,\y) circle (1.1pt);
+    \node[above] at (0,1.525) {$g(z)$};
+  \end{scope}
+\end{tikzpicture}
+\caption{A sinistra, 180 punti campionati da una gaussiana standard in 2D. A destra, gli stessi punti trasformati con la funzione $g(z) = z/10 + z/\|z\|$: formano un anello. In un VAE la funzione che trasforma la gaussiana non è scelta a mano: è il decoder, e si impara dai dati \cite{Doersch2016}.}
+\label{fig:gauss-anello}
+\end{figure}
+
+Dopo il training, generare un nuovo dato è banale:
+\begin{enumerate}
+    \item campioniamo un codice $z$ dalla prior $p(z)$.
+    \item il decoder calcola $\mu_{x \mid z}$ e $\Sigma_{x \mid z}$.
+    \item campioniamo $x$ dalla gaussiana $p_\theta(x \mid z)$.
+\end{enumerate}
+In pratica, spesso ci si ferma al secondo passo e si mostra la media $\mu_{x \mid z}$. Il rumore aggiunto nel terzo passo rappresenta i dettagli che il modello non descrive, e rende l'immagine meno leggibile \cite{Prince2023}.
+
+Resta da capire come addestrare il decoder, ovvero come trovare i pesi $\theta$. Per farlo ci servono tre strumenti matematici.
+
+\subsection{Tre strumenti matematici}\label{sec:strumenti-vae}
+\begin{description}
+    \item[Valore atteso] Il valore atteso di una funzione $f(x)$, rispetto a una distribuzione $p(x)$, è la media dei valori di $f$ pesata con le probabilità:
+    \[
+        \mathbb{E}_{x \sim p}[f(x)] = \int f(x)\, p(x)\, dx
+    \]
+    Quando la distribuzione è chiara dal contesto si scrive anche $\mathbb{E}_p[f(x)]$, o semplicemente $\mathbb{E}[f(x)]$. Il valore atteso è lineare, ovvero $\mathbb{E}[a f(x) + b g(x)] = a\,\mathbb{E}[f(x)] + b\,\mathbb{E}[g(x)]$, e il valore atteso di una costante è la costante stessa. Inoltre, si può approssimare con una media su dei campioni:
+    \[
+        \mathbb{E}_{x \sim p}[f(x)] \approx \frac{1}{N} \sum_{n=1}^{N} f(x_n)
+    \]
+    dove $x_1, \dots, x_N$ sono campionati da $p$. Questa approssimazione si chiama \textbf{stima Monte Carlo}, e diventa esatta per $N \to \infty$.
+
+    \item[Disuguaglianza di Jensen] Per una funzione convessa $h$ e una variabile casuale $X$ vale:
+    \[
+        \mathbb{E}[h(X)] \geq h(\mathbb{E}[X])
+    \]
+    Se $h$ è concava, $-h$ è convessa, quindi il verso della disuguaglianza si inverte: $\mathbb{E}[h(X)] \leq h(\mathbb{E}[X])$. A noi interessa il logaritmo, che è concavo:
+    \[
+        \mathbb{E}[\log X] \leq \log \mathbb{E}[X]
+    \]
+    L'intuizione è nella figura~\ref{fig:jensen}. Il segmento che unisce due punti di una funzione concava sta sotto la funzione. La media di $\log y_1$ e $\log y_2$ è il punto medio del segmento, quindi sta sotto $\log \frac{y_1 + y_2}{2}$, ovvero il logaritmo della media. Lo stesso vale per una media pesata di più punti, e quindi per un valore atteso. Più in generale, se $f$ è una funzione positiva, vale:
+    \[
+        \log \int p(y)\, f(y)\, dy \geq \int p(y) \log f(y)\, dy
+    \]
+    perché $f(y)$ è a sua volta una variabile casuale, e il primo integrale è il suo valore atteso.
+
+    \begin{figure}[htbp]
+    \centering
+    \begin{tikzpicture}[font=\scriptsize, >=Stealth, x=1.4cm, y=1.4cm]
+      \draw[->, TextGray] (0,0) -- (4.4,0) node[right] {$y$};
+      \draw[->, TextGray] (0,-1.2) -- (0,1.7);
+      \draw[thick, Accent, domain=0.3:4.2, samples=80] plot (\x, {ln(\x)}) node[right] {$\log y$};
+      % due punti della curva e il segmento che li unisce
+      \draw[ObsColor, thick] (0.5,{ln(0.5)}) -- (3.5,{ln(3.5)});
+      \draw[densely dotted, TextGray] (0.5,0) -- (0.5,{ln(0.5)}) (3.5,0) -- (3.5,{ln(3.5)});
+      \fill (0.5,{ln(0.5)}) circle (1.5pt) (3.5,{ln(3.5)}) circle (1.5pt);
+      \node[above] at (0.5,0) {$y_1$};
+      \node[below] at (3.5,0) {$y_2$};
+      % la media dei logaritmi (sul segmento) e il logaritmo della media (sulla curva)
+      \draw[dashed, TextGray] (2,0) -- (2,{ln(2)});
+      \node[below] at (2,0) {$\mathbb{E}[y]$};
+      \fill[ObsColor] (2,{(ln(0.5)+ln(3.5))/2}) circle (2pt) node[below right=1pt, ObsColor] {$\mathbb{E}[\log y]$};
+      \fill[Accent] (2,{ln(2)}) circle (2pt) node[above left=1pt, Accent] {$\log \mathbb{E}[y]$};
+    \end{tikzpicture}
+    \caption{La disuguaglianza di Jensen per il logaritmo, con due punti $y_1$ e $y_2$ pesati allo stesso modo, ovvero $\mathbb{E}[y] = \frac{y_1 + y_2}{2}$. Il segmento che unisce due punti della curva sta sotto la curva, quindi la media dei logaritmi, $\mathbb{E}[\log y]$, che sta sul segmento, è minore del logaritmo della media, $\log \mathbb{E}[y]$, che sta sulla curva. Con più punti, o con una distribuzione, vale lo stesso.}
+    \label{fig:jensen}
+    \end{figure}
+
+    \item[Divergenza di Kullback-Leibler] La KL divergence, già vista nel capitolo~\ref{ch:metric-learning} per le distribuzioni discrete, misura quanto una distribuzione $q$ è diversa da una distribuzione $p$. Nel caso continuo è definita come:
+    \[
+        D_{KL}(q \,\|\, p) = \int q(z) \log \frac{q(z)}{p(z)}\, dz = \mathbb{E}_{z \sim q}\left[\log \frac{q(z)}{p(z)}\right]
+    \]
+    Non è simmetrica, quindi a rigore non è una distanza. Tuttavia vale zero quando $q = p$, e non è mai negativa.
+\end{description}
+
+\begin{lemma}[Non negatività della KL divergence]\label{lem:kl}
+Per ogni coppia di distribuzioni $q$ e $p$ vale $D_{KL}(q \,\|\, p) \geq 0$.
+\end{lemma}
+\paragraph{Dimostrazione.} Scriviamo $-D_{KL}$ come un valore atteso rispetto a $q$, e applichiamo la disuguaglianza di Jensen al logaritmo:
+\[
+\begin{aligned}
+    -D_{KL}(q \,\|\, p) &= \mathbb{E}_{z \sim q}\left[\log \frac{p(z)}{q(z)}\right] \leq \log \mathbb{E}_{z \sim q}\left[\frac{p(z)}{q(z)}\right] \\
+    &= \log \int q(z)\, \frac{p(z)}{q(z)}\, dz = \log \int p(z)\, dz = \log 1 = 0
+\end{aligned}
+\]
+Quindi $D_{KL}(q \,\|\, p) \geq 0$.
+
+\subsection{Il problema del training}\label{sec:vae-likelihood}
+Come per i modelli autoregressivi, vorremmo addestrare il decoder con la Maximum Likelihood Estimation, ovvero massimizzare $\sum_i \log p_\theta(x^{(i)})$ rispetto a $\theta$. Il problema è calcolare $p_\theta(x)$. Non osserviamo $z$, quindi dobbiamo marginalizzare:
+\[
+    p_\theta(x) = \int p_\theta(x \mid z)\, p(z)\, dz
+\]
+I due fattori si calcolano facilmente: $p_\theta(x \mid z)$ con il decoder, e $p(z)$ perché è una gaussiana scelta da noi. L'integrale, però, non ha una soluzione in forma chiusa, perché il decoder è una rete neurale, e non possiamo calcolarlo su tutti i possibili $z$.
+
+Si potrebbe pensare di approssimarlo con una stima Monte Carlo, campionando dei codici $z_1, \dots, z_N$ dalla prior:
+\[
+    p_\theta(x) \approx \frac{1}{N} \sum_{n=1}^{N} p_\theta(x \mid z_n)
+\]
+Il problema è che, in uno spazio ad alta dimensione, quasi tutti i codici campionati generano immagini che non hanno niente a che fare con $x$, e quindi hanno $p_\theta(x \mid z_n) \approx 0$. Ad esempio, se $x$ è un 2, la maggior parte dei campioni sarà un'altra cifra, oppure un 2 scritto in modo diverso. Per una stima affidabile servirebbe un numero enorme di campioni, per ogni immagine del training set \cite{Doersch2016}.
+
+Un'altra strada è la regola di Bayes. Ricordando che $p(x, z) = p(x \mid z)\, p(z) = p(z \mid x)\, p(x)$, possiamo scrivere:
+\[
+    p_\theta(x) = \frac{p_\theta(x \mid z)\, p(z)}{p_\theta(z \mid x)}
+\]
+Il numeratore, come prima, si calcola. Il denominatore è la \textbf{posterior} $p_\theta(z \mid x)$, ovvero la distribuzione dei codici che possono aver generato $x$. Calcolarla è impossibile: per la regola di Bayes richiede proprio $p_\theta(x)$, la quantità che stiamo cercando.
+
+Piuttosto che massimizzare direttamente la log-likelihood, quindi, ne massimizziamo un \textbf{lower bound}, ovvero una funzione sempre minore o uguale a $\log p_\theta(x)$. Se il bound è abbastanza vicino alla log-likelihood, massimizzare l'uno equivale quasi a massimizzare l'altra.
+
+\subsection{Evidence Lower Bound (ELBO)}\label{sec:elbo}
+Per costruire il lower bound introduciamo una distribuzione $q(z)$ sui codici, che per ora è una distribuzione qualsiasi. Moltiplichiamo e dividiamo per $q(z)$ dentro l'integrale, e applichiamo la disuguaglianza di Jensen:
+\[
+\begin{aligned}
+    \log p_\theta(x) &= \log \int p(z)\, p_\theta(x \mid z)\, dz = \log \int q(z)\, \frac{p(z)}{q(z)}\, p_\theta(x \mid z)\, dz \\
+    &\geq \int q(z) \log\left(\frac{p(z)}{q(z)}\, p_\theta(x \mid z)\right) dz
+\end{aligned}
+\]
+Il passaggio chiave è l'ultimo. L'integrale $\int q(z)\, f(z)\, dz$ è il valore atteso di $f(z) = \frac{p(z)}{q(z)}\, p_\theta(x \mid z)$ rispetto a $q$. La disuguaglianza di Jensen porta il logaritmo dentro il valore atteso, e quindi dentro l'integrale, ma lascia fuori $q(z)$: non è un fattore di $f$, è il peso della media.
+
+Spezzando il logaritmo del prodotto in una somma, otteniamo due integrali, ovvero due valori attesi rispetto a $q$:
+\[
+\begin{aligned}
+    \log p_\theta(x) &\geq \int q(z) \log \frac{p(z)}{q(z)}\, dz + \int q(z) \log p_\theta(x \mid z)\, dz \\
+    &= \mathbb{E}_{z \sim q}[\log p_\theta(x \mid z)] - D_{KL}(q(z) \,\|\, p(z))
+\end{aligned}
+\]
+dove nell'ultimo passaggio abbiamo riconosciuto la KL divergence: il primo integrale è proprio $-D_{KL}(q \,\|\, p)$, perché $\log \frac{p}{q} = -\log \frac{q}{p}$. La quantità a destra si chiama \textbf{Evidence Lower Bound} (ELBO), o variational lower bound\footnote{Il nome viene dalla regola di Bayes, in cui $p(x)$ è detta anche \emph{evidence}: l'ELBO è un lower bound del logaritmo dell'evidence.}. I due termini hanno un significato preciso:
+\begin{itemize}
+    \item $\mathbb{E}_{z \sim q}[\log p_\theta(x \mid z)]$ è il \textbf{termine di ricostruzione}: è alto se i codici campionati da $q$ vengono decodificati in qualcosa di simile a $x$. Con un decoder gaussiano con varianza fissata $\sigma^2$, infatti\footnote{In $D$ dimensioni, $\log \mathcal{N}(x; \mu, \sigma^2 I) = -\frac{D}{2}\log(2\pi\sigma^2) - \frac{1}{2\sigma^2}\|x - \mu\|^2$, e il primo termine non dipende dai pesi della rete.}:
+    \[
+        \log p_\theta(x \mid z) = -\frac{1}{2\sigma^2}\, \|x - \mu_{x \mid z}\|^2 + \text{costante}
+    \]
+    ovvero, a meno di costanti, l'errore quadratico dell'autoencoder cambiato di segno.
+    \item $-D_{KL}(q(z) \,\|\, p(z))$ penalizza le $q$ lontane dalla prior. Visto che la prior è $\mathcal{N}(0, I)$, questo termine spinge $q$ a somigliare a una gaussiana standard.
+\end{itemize}
+
+\paragraph{Quanto è stretto il bound?} La disuguaglianza di Jensen ci dice che l'ELBO sta sotto la log-likelihood, ma non di quanto. Per scoprirlo ripartiamo dalla regola di Bayes, che vale per ogni $z$:
+\[
+\begin{aligned}
+    \log p_\theta(x) &= \log \frac{p_\theta(x \mid z)\, p(z)}{p_\theta(z \mid x)} = \log \frac{p_\theta(x \mid z)\, p(z)\, q(z)}{p_\theta(z \mid x)\, q(z)} \\
+    &= \log p_\theta(x \mid z) - \log \frac{q(z)}{p(z)} + \log \frac{q(z)}{p_\theta(z \mid x)}
+\end{aligned}
+\]
+dove abbiamo moltiplicato numeratore e denominatore per $q(z)$, e spezzato il logaritmo con le sue proprietà. Il membro di sinistra non dipende da $z$, quindi coincide con il suo valore atteso rispetto a $q$: $\log p_\theta(x) = \mathbb{E}_{z \sim q}[\log p_\theta(x)]$. Prendendo il valore atteso di entrambi i membri, per la linearità otteniamo:
+\[
+    \log p_\theta(x) = \underbrace{\mathbb{E}_{z \sim q}[\log p_\theta(x \mid z)] - D_{KL}(q(z) \,\|\, p(z))}_{\text{ELBO}} + D_{KL}(q(z) \,\|\, p_\theta(z \mid x))
+\]
+Questa volta è un'uguaglianza. Il terzo termine è la KL divergence tra $q$ e la posterior, che per il lemma~\ref{lem:kl} non è mai negativa: ritroviamo quindi il lower bound, senza la disuguaglianza di Jensen. In più, sappiamo quanto vale lo scarto tra le due quantità. Il bound è stretto, ovvero l'ELBO coincide con $\log p_\theta(x)$, solo quando $q(z) = p_\theta(z \mid x)$.
+
+Massimizzare l'ELBO, quindi, fa due cose insieme \cite{Kingma2019}. Fa crescere, in modo approssimato, la log-likelihood, ovvero migliora il modello generativo. E riduce la KL divergence tra $q$ e la posterior, ovvero migliora l'approssimazione. In particolare, se teniamo fisso $\theta$, la log-likelihood non cambia: l'ELBO può crescere solo se $q$ si avvicina alla posterior. La figura~\ref{fig:elbo} mostra questo effetto su un esempio con $z$ e $x$ scalari, in cui possiamo calcolare tutto.
+
+\begin{figure}[htbp]
+\centering
+\begin{widget}{elbo}[model=lineare]
+\begin{tikzpicture}[font=\scriptsize, x=0.6cm, y=0.95cm]
+  % z scalare con prior N(0, 1) e x | z ~ N(f(z), s^2), con x osservato; tratteggiata la prior,
+  % in arancio la posterior p(z | x), in blu q(z) (gli stessi colori del widget)
+  % (a) decoder lineare f(z) = 2z (s = 0.8, x = 2.5), q = N(0, 0.7^2)
+  \begin{scope}
+    \draw[densely dashed, TextGray, domain=-3.2:3.2, samples=80] plot (\x, {0.39894*exp(-\x*\x/2)});
+    \fill[ObsColor!25, domain=-0.6:2.8, samples=80] plot (\x, {1.07419*exp(-(\x-1.07759)*(\x-1.07759)/0.275862)}) -- cycle;
+    \draw[ObsColor, thick, domain=-0.6:2.8, samples=80] plot (\x, {1.07419*exp(-(\x-1.07759)*(\x-1.07759)/0.275862)});
+    \draw[Accent, thick, domain=-3.2:3.2, samples=80] plot (\x, {0.56991*exp(-\x*\x/0.98)});
+    \node[above] at (0,2.15) {(a) decoder lineare};
+    \node[align=center] at (0,-1.05) {$\mathrm{ELBO} = -7.21$\\$\log p(x) = -2.36$\\$D_{KL}(q \,\|\, p(z \mid x)) = 4.85$};
+  \end{scope}
+  % (b) stesso modello, q ottimizzata: coincide con la posterior N(1.08, 0.37^2)
+  \begin{scope}[xshift=4.65cm]
+    \draw[densely dashed, TextGray, domain=-3.2:3.2, samples=80] plot (\x, {0.39894*exp(-\x*\x/2)});
+    \fill[ObsColor!25, domain=-0.6:2.8, samples=80] plot (\x, {1.07419*exp(-(\x-1.07759)*(\x-1.07759)/0.275862)}) -- cycle;
+    \draw[Accent, thick, domain=-0.6:2.8, samples=80] plot (\x, {1.07419*exp(-(\x-1.07759)*(\x-1.07759)/0.275862)});
+    \node[above] at (0,2.15) {(b) decoder lineare};
+    \node[align=center] at (0,-1.05) {$\mathrm{ELBO} = -2.36$\\$\log p(x) = -2.36$\\$D_{KL}(q \,\|\, p(z \mid x)) = 0$};
+  \end{scope}
+  % (c) decoder f(z) = z^2 (s = 0.5, x = 2): la posterior ha due picchi, q ottimizzata = N(1.33, 0.19^2)
+  \begin{scope}[xshift=9.3cm]
+    \draw[densely dashed, TextGray, domain=-3.2:3.2, samples=80] plot (\x, {0.39894*exp(-\x*\x/2)});
+    \fill[ObsColor!25, domain=-2.4:2.4, samples=121] plot (\x, {2.78597*exp(-(2-\x*\x)*(2-\x*\x)/0.5-\x*\x/2)}) -- cycle;
+    \draw[ObsColor, thick, domain=-2.4:2.4, samples=121] plot (\x, {2.78597*exp(-(2-\x*\x)*(2-\x*\x)/0.5-\x*\x/2)});
+    \draw[Accent, thick, domain=0.6:2.1, samples=80] plot (\x, {2.0997*exp(-(\x-1.33)*(\x-1.33)/0.0722)});
+    \node[above] at (0,2.15) {(c) decoder $f(z) = z^2$};
+    \node[align=center] at (0,-1.05) {$\mathrm{ELBO} = -2.88$\\$\log p(x) = -2.17$\\$D_{KL}(q \,\|\, p(z \mid x)) = 0.71$};
+  \end{scope}
+  % assi e legenda
+  \foreach \px in {0, 4.65, 9.3} {
+    \begin{scope}[xshift=\px cm]
+      \draw[->, TextGray] (-3.3,0) -- (3.4,0) node[right] {$z$};
+      \foreach \v in {-2,0,2} \draw[TextGray] (\v,0) -- (\v,-0.06) node[below, font=\tiny] {$\v$};
+    \end{scope}
+  }
+  \draw[densely dashed, TextGray] (4.2,-2.35) -- ++(0.7,0) node[right, black] {prior $p(z)$};
+  \draw[ObsColor, thick] (8.2,-2.35) -- ++(0.7,0) node[right, black] {posterior $p(z \mid x)$};
+  \draw[Accent, thick] (13.0,-2.35) -- ++(0.7,0) node[right, black] {$q(z)$};
+\end{tikzpicture}
+\end{widget}
+\caption{Un modello con $z$ e $x$ scalari: la prior è $\mathcal{N}(0, 1)$ e $x \mid z \sim \mathcal{N}(f(z), s^2)$, con $x$ osservato. (a) Con un decoder lineare e una $q$ lontana dalla posterior, l'ELBO è molto sotto $\log p(x)$, e lo scarto è proprio $D_{KL}(q \,\|\, p(z \mid x))$. (b) Massimizzando l'ELBO rispetto a media e varianza di $q$, la $q$ coincide con la posterior, che qui è gaussiana, e lo scarto si annulla. (c) Con $f(z) = z^2$ la posterior ha due picchi, perché $z$ e $-z$ generano lo stesso $x$. La gaussiana $q$ ottimizzata se ne prende uno, e lo scarto resta circa $\log 2$: $q$ ignora metà della posterior.}
+\label{fig:elbo}
+\end{figure}
+
+\subsection{L'encoder}\label{sec:vae-encoder}
+Vogliamo quindi una $q(z)$ il più possibile simile alla posterior $p_\theta(z \mid x)$. Non potendo calcolare la posterior, scegliamo una famiglia di distribuzioni semplici e cerchiamo quella più vicina, massimizzando l'ELBO. Questa tecnica si chiama \textbf{inferenza variazionale}. Nel VAE la famiglia è quella delle gaussiane con covarianza diagonale:
+\[
+    q(z) = \mathcal{N}(z; \mu, \Sigma), \qquad \mu = (\mu_1, \dots, \mu_J), \quad \Sigma = \mathrm{diag}(\sigma_1^2, \dots, \sigma_J^2)
+\]
+dove $J$ è la dimensione dello spazio latente. Come visto nella figura~\ref{fig:elbo}, se la posterior non è gaussiana (ad esempio, se ha due picchi) l'approssimazione non può essere perfetta, e lo scarto non si annulla.
+
+La posterior, però, dipende da $x$: ogni esempio del training set ha la sua, e quindi la sua $q$, con la sua media e la sua varianza. Si potrebbe pensare di alternare due passi:
+\begin{enumerate}
+    \item per ogni esempio, si adatta $q$ alla posterior con l'ascesa del gradiente sull'ELBO, rispetto a $\mu$ e $\Sigma$.
+    \item si aggiornano i pesi $\theta$ del decoder con l'ascesa del gradiente sull'ELBO.
+\end{enumerate}
+Il problema è il costo. Il primo passo è un'ottimizzazione da ripetere per ogni esempio, a ogni iterazione del training, e con un dataset grande richiede troppo tempo\footnote{Questa procedura ricorda l'algoritmo EM (Expectation Maximization). Nel passo E l'algoritmo pone $q$ uguale alla posterior, che rende il bound stretto, e nel passo M massimizza l'ELBO rispetto ai parametri del modello. È possibile quando la posterior si calcola in forma chiusa, come nel Gaussian Mixture Model, ma non con un decoder neurale \cite{Prince2023}.}.
+
+La soluzione è \textbf{ammortizzare} il costo dell'inferenza: invece di ottimizzare una $q$ per ogni esempio, impariamo una rete che calcola media e varianza di $q$ in funzione di $x$. Questa rete è l'\textbf{encoder}, con pesi $\phi$:
+\[
+    q_\phi(z \mid x) = \mathcal{N}(z; \mu_{z \mid x}, \Sigma_{z \mid x})
+\]
+L'ultimo layer dell'encoder restituisce $\mu_{z \mid x}$ e $\log \sigma^2_{z \mid x}$, invece della varianza. La rete può restituire qualsiasi numero reale, mentre la varianza deve essere positiva: con $\sigma^2 = \exp(\log \sigma^2)$ questo è sempre garantito. Addestrare l'encoder ha un costo, ma poi la sua $q$ si calcola con un solo forward pass, per qualsiasi input.
+
+Insieme al decoder, otteniamo una struttura che ricorda quella di un autoencoder (figura~\ref{fig:vae-schema}). L'encoder trasforma l'input in una distribuzione sui codici, e il decoder trasforma un codice in una distribuzione sui dati. Ora il nome è chiaro: è un autoencoder, perché parte da $x$, lo comprime in $z$ e prova a ricostruirlo, ed è variazionale, perché l'encoder calcola un'approssimazione variazionale della posterior.
+
+La funzione obiettivo, da massimizzare rispetto a $\theta$ e $\phi$, è l'ELBO con $q_\phi(z \mid x)$ al posto di $q(z)$:
+\[
+    \mathcal{L}(x; \theta, \phi) = \mathbb{E}_{z \sim q_\phi(z \mid x)}[\log p_\theta(x \mid z)] - D_{KL}(q_\phi(z \mid x) \,\|\, p(z)) \leq \log p_\theta(x)
+\]
+Encoder e decoder si addestrano insieme, con la backpropagation. Resta un ostacolo: il campionamento di $z$.
+
+\subsection{Il reparameterization trick}\label{sec:reparameterization}
+Il primo termine dell'ELBO è un valore atteso rispetto a $q_\phi(z \mid x)$. Lo approssimiamo con una stima Monte Carlo con un solo campione: campioniamo $z$ da $q_\phi(z \mid x)$ e calcoliamo $\log p_\theta(x \mid z)$. Un solo campione può sembrare poco. In realtà, la discesa del gradiente stocastica fa già una media su molti esempi diversi, e il rumore della stima viene mediato insieme a quello \cite{Doersch2016}.
+
+Il problema è la backpropagation. Il campionamento è un'operazione casuale: se cambiamo di poco $\mu_{z \mid x}$, non sappiamo di quanto cambia il campione $z$. Non possiamo quindi calcolare la derivata dell'ELBO rispetto ai pesi $\phi$ dell'encoder (figura~\ref{fig:reparameterization}, a sinistra). In altre parole, la backpropagation gestisce senza problemi degli input casuali, ma non dei nodi casuali all'interno della rete.
+
+Possiamo risolvere il problema spostando la casualità in un input. Una gaussiana con media $\mu$ e deviazione standard $\sigma$ si ottiene traslando e scalando una gaussiana standard, quindi possiamo scrivere ogni componente di $z$ come:
+\[
+    z_j = \mu_j + \sigma_j\, \varepsilon_j, \qquad \varepsilon_j \sim \mathcal{N}(0, 1)
+\]
+ovvero, in forma vettoriale, $z = \mu_{z \mid x} + \sigma_{z \mid x} \odot \varepsilon$ con $\varepsilon \sim \mathcal{N}(0, I)$, dove $\odot$ è il prodotto componente per componente. Il campione $z$ ha la stessa distribuzione di prima, ma ora la casualità sta tutta in $\varepsilon$, che non dipende dai pesi. Inoltre $z$ è una funzione deterministica e derivabile di $\mu$ e $\sigma$, con $\partial z_j / \partial \mu_j = 1$ e $\partial z_j / \partial \sigma_j = \varepsilon_j$. Il gradiente, quindi, attraversa $z$ e arriva all'encoder (figura~\ref{fig:reparameterization}, a destra). Questo è il \textbf{reparameterization trick}\footnote{Il trucco funziona perché sappiamo campionare da $q_\phi(z \mid x)$ trasformando, con una funzione continua, un rumore che non dipende dai pesi. Per questo $q_\phi(z \mid x)$ deve essere una distribuzione continua: con una distribuzione discreta il campione cambierebbe a salti, e non sarebbe derivabile \cite{Doersch2016}.}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, >=Stealth,
+  det/.style={draw=Accent!60, fill=Accent!8, rounded corners=3pt, minimum height=6mm, minimum width=6mm, inner sep=3pt},
+  rnd/.style={draw=red!60!black, fill=red!10, circle, minimum size=7mm, inner sep=1pt},
+  grad/.style={->, red!70!black, thick, densely dashed}]
+  % forma originale: il campionamento è un nodo casuale dentro la rete
+  \node[det] (x1) at (0,0) {$x$};
+  \node[det] (e1) at (0,1.0) {encoder $\phi$};
+  \node[det] (m1) at (-0.55,2.0) {$\mu$};
+  \node[det] (s1) at (0.55,2.0) {$\sigma$};
+  \node[rnd] (z1) at (0,3.1) {$z$};
+  \node[det] (d1) at (0,4.2) {decoder $\theta$};
+  \node (l1) at (0,5.1) {loss};
+  \draw[->] (x1) -- (e1);
+  \draw[->] (e1) -- (m1);
+  \draw[->] (e1) -- (s1);
+  \draw[->] (m1) -- (z1);
+  \draw[->] (s1) -- (z1);
+  \draw[->] (z1) -- (d1);
+  \draw[->] (d1) -- (l1);
+  \node[right=2mm of z1] {$z \sim \mathcal{N}(\mu, \sigma^2)$};
+  \draw[grad] (-1.4,4.95) -- (-1.4,3.45);
+  \node[red!70!black, font=\normalsize] at (-1.4,3.2) {$\times$};
+  \node[red!70!black, left, align=right] at (-1.5,4.2) {il gradiente\\non passa};
+  \node[font=\small] at (0,-0.75) {senza il trick};
+  % con il reparameterization trick: la casualità sta in un input, z è deterministico
+  \begin{scope}[xshift=6.2cm]
+    \node[det] (x2) at (0,0) {$x$};
+    \node[det] (e2) at (0,1.0) {encoder $\phi$};
+    \node[det] (m2) at (-0.55,2.0) {$\mu$};
+    \node[det] (s2) at (0.55,2.0) {$\sigma$};
+    \node[rnd] (eps) at (1.75,2.0) {$\varepsilon$};
+    \node[det] (z2) at (0,3.1) {$z$};
+    \node[det] (d2) at (0,4.2) {decoder $\theta$};
+    \node (l2) at (0,5.1) {loss};
+    \draw[->] (x2) -- (e2);
+    \draw[->] (e2) -- (m2);
+    \draw[->] (e2) -- (s2);
+    \draw[->] (m2) -- (z2);
+    \draw[->] (s2) -- (z2);
+    \draw[->] (eps) -- (z2);
+    \draw[->] (z2) -- (d2);
+    \draw[->] (d2) -- (l2);
+    \node[right=2mm of z2] {$z = \mu + \sigma \odot \varepsilon$};
+    \node[below=1mm of eps] {$\varepsilon \sim \mathcal{N}(0, I)$};
+    \draw[grad] (-1.4,4.95) -- (-1.4,1.0);
+    \node[red!70!black, left, align=right] at (-1.5,3.0) {il gradiente\\arriva\\all'encoder};
+    \node[font=\small] at (0,-0.75) {con il reparameterization trick};
+  \end{scope}
+\end{tikzpicture}
+\caption{Il reparameterization trick. A sinistra, il codice $z$ è campionato dentro la rete: è un nodo casuale (cerchiato), e la backpropagation non può attraversarlo per arrivare ai pesi $\phi$ dell'encoder. A destra, la casualità sta nell'input $\varepsilon$, che non dipende dai pesi, e $z$ è una funzione deterministica di $\mu$, $\sigma$ ed $\varepsilon$: il gradiente arriva fino all'encoder.}
+\label{fig:reparameterization}
+\end{figure}
+
+\subsection{Training del VAE}\label{sec:vae-training}
+La loss da minimizzare è l'ELBO cambiato di segno, in media sugli esempi del mini-batch. Vediamo i due termini.
+
+\paragraph{Termine KL.} Con $q_\phi(z \mid x)$ gaussiana con covarianza diagonale, e prior gaussiana standard, la KL divergence ha una soluzione in forma chiusa. Le $J$ componenti di $z$ sono indipendenti, quindi la KL è la somma di $J$ KL divergence tra gaussiane in una dimensione. In una dimensione, con $q = \mathcal{N}(\mu, \sigma^2)$ e $p = \mathcal{N}(0, 1)$, abbiamo:
+\[
+    \log q(z) = -\frac{1}{2}\log(2\pi\sigma^2) - \frac{(z - \mu)^2}{2\sigma^2}, \qquad \log p(z) = -\frac{1}{2}\log(2\pi) - \frac{z^2}{2}
+\]
+Ricordando che, rispetto a $q$, $\mathbb{E}[(z - \mu)^2] = \sigma^2$ e $\mathbb{E}[z^2] = \mu^2 + \sigma^2$, otteniamo:
+\[
+    D_{KL}(q \,\|\, p) = \mathbb{E}_{z \sim q}[\log q(z) - \log p(z)] = -\frac{1}{2}\log \sigma^2 - \frac{1}{2} + \frac{1}{2}\left(\mu^2 + \sigma^2\right)
+\]
+Sommando sulle $J$ componenti, e cambiando segno:
+\[
+    -D_{KL}(q_\phi(z \mid x) \,\|\, p(z)) = \frac{1}{2} \sum_{j=1}^{J} \left(1 + \log \sigma_j^2 - \mu_j^2 - \sigma_j^2\right)
+\]
+dove $\mu_j$ e $\sigma_j^2$ sono le componenti di $\mu_{z \mid x}$ e $\sigma^2_{z \mid x}$, ovvero proprio gli output dell'encoder. Il termine KL si annulla per $\mu_j = 0$ e $\sigma_j = 1$: spinge le medie verso zero e le varianze verso uno. Senza questo termine, l'encoder potrebbe portare le varianze a zero, ottenendo dei codici deterministici come in un autoencoder classico.
+
+\paragraph{Termine di ricostruzione.} Si stima con un solo campione di $z$, ottenuto con il reparameterization trick. Con un decoder gaussiano a varianza fissata è l'errore quadratico tra $x$ e $\mu_{x \mid z}$, a meno di una costante e del fattore $\frac{1}{2\sigma^2}$. Con input binari, invece, si utilizza un decoder con una sigmoide in uscita, che restituisce la probabilità che ogni componente valga 1, e il termine diventa la cross-entropy. Sono le stesse due loss viste per il training dell'autoencoder (sezione~\ref{sec:autoencoder-training}).
+
+Mettendo insieme tutti i pezzi, il training su un input $x$ procede così (figura~\ref{fig:vae-schema}):
+\begin{enumerate}
+    \item l'encoder calcola la media e la varianza della distribuzione dei codici, $\mu_{z \mid x}$ e $\Sigma_{z \mid x}$.
+    \item il termine KL confronta questa distribuzione con la prior: l'output dell'encoder deve somigliare a $\mathcal{N}(0, I)$.
+    \item con il reparameterization trick si campiona un codice $z$.
+    \item il decoder calcola la distribuzione sui dati, ovvero $\mu_{x \mid z}$ e $\Sigma_{x \mid z}$.
+    \item il termine di ricostruzione misura quanto è probabile l'input originale $x$ sotto questa distribuzione.
+\end{enumerate}
+La loss è la somma dei due termini cambiati di segno, e la backpropagation aggiorna insieme $\phi$ e $\theta$.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth]
+  % input, encoder, parametri di q, codice campionato, decoder, ricostruzione
+  \fill[Accent!75] (0,0) rectangle (0.7,3);
+  \node[white] at (0.35,1.5) {$x$};
+  \filldraw[fill=Accent!8, draw=Accent!60] (0.9,0) -- (2.4,0.75) -- (2.4,2.25) -- (0.9,3) -- cycle;
+  \node at (1.65,1.5) {$q_\phi$};
+  \fill[ObsColor!30] (2.6,1.65) rectangle (3.6,2.25);
+  \node[font=\scriptsize] at (3.1,1.95) {$\mu_{z \mid x}$};
+  \fill[ObsColor!30] (2.6,0.75) rectangle (3.6,1.35);
+  \node[font=\scriptsize] at (3.1,1.05) {$\log \sigma^2_{z \mid x}$};
+  \fill[ObsColor!55] (4.3,1.2) rectangle (4.9,1.8);
+  \node at (4.6,1.5) {$z$};
+  \draw[->] (3.6,1.95) -- (4.3,1.62);
+  \draw[->] (3.6,1.05) -- (4.3,1.38);
+  \node[font=\scriptsize] (eps) at (4.6,0.2) {$\varepsilon \sim \mathcal{N}(0, I)$};
+  \draw[->] (eps) -- (4.6,1.2);
+  \filldraw[fill=Accent!8, draw=Accent!60] (5.1,0.75) -- (6.6,0) -- (6.6,3) -- (5.1,2.25) -- cycle;
+  \node at (5.85,1.5) {$p_\theta$};
+  \fill[Accent!35] (6.8,0) rectangle (7.5,3);
+  \node at (7.15,1.5) {$\hat{x}$};
+  % i due termini della loss
+  \draw[decorate, decoration={brace, amplitude=4pt}, TextGray] (2.6,2.4) -- (3.6,2.4);
+  \node[above, font=\scriptsize] at (3.1,2.55) {$D_{KL}(q_\phi(z \mid x) \,\|\, p(z))$};
+  \draw[densely dashed, TextGray] (0.35,3.1) -- (0.35,3.7) -- (7.15,3.7) -- (7.15,3.1);
+  \node[above, font=\scriptsize] at (3.75,3.7) {ricostruzione: $-\log p_\theta(x \mid z)$};
+  \foreach \x/\t in {0.35/input, 1.65/encoder, 3.1/{parametri di $q$}, 4.6/codice, 5.85/decoder, 7.15/ricostruzione}
+    \node[font=\scriptsize, TextGray, anchor=base] at (\x,-0.5) {\t};
+\end{tikzpicture}
+\caption{Un VAE durante il training. L'encoder $q_\phi$ restituisce la media e il logaritmo della varianza della distribuzione dei codici, da cui si campiona $z$ con il reparameterization trick. Il decoder $p_\theta$ restituisce la distribuzione sui dati, di cui $\hat{x} = \mu_{x \mid z}$ è la media. La loss somma il termine di ricostruzione e la KL divergence tra la distribuzione dei codici e la prior. Dopo il training l'encoder si butta via: per generare, si campiona $z$ dalla prior.}
+\label{fig:vae-schema}
+\end{figure}
+
+Ad esempio, un VAE fully connected per le immagini di MNIST, di $28 \times 28$ pixel, lavora su vettori di 784 componenti. L'encoder ha un layer da 784 a 400 neuroni, seguito da due layer da 400 a 20 neuroni, che restituiscono $\mu_{z \mid x}$ e $\Sigma_{z \mid x}$ (quindi $J = 20$). Il decoder fa il percorso inverso: un layer da 20 a 400 neuroni, seguito da due layer da 400 a 784 neuroni, che restituiscono $\mu_{x \mid z}$ e $\Sigma_{x \mid z}$\footnote{Nelle slide del corso le uscite del decoder hanno 768 componenti, ma un'immagine $28 \times 28$ ne ha 784.}.
+
+\paragraph{Il bilanciamento tra i due termini.} I due termini tirano in direzioni opposte. Se contasse solo la ricostruzione, l'encoder assegnerebbe a ogni input una regione piccolissima dello spazio latente, lontana da quelle degli altri input: il VAE tornerebbe un autoencoder classico, con i problemi visti a inizio sezione. Se contasse solo il termine KL, invece, l'encoder restituirebbe la prior per ogni input. Il codice non conterrebbe nessuna informazione su $x$, e il decoder non potrebbe ricostruire niente: si parla di \textbf{posterior collapse}.
+
+Il bilanciamento tra i due termini rende lo spazio latente informativo e, allo stesso tempo, continuo. Con un decoder gaussiano, il peso relativo dei due termini dipende dalla varianza $\sigma^2$ scelta per il decoder, che fa da iperparametro. Il $\beta$-VAE, invece, moltiplica esplicitamente il termine KL per un fattore $\beta > 1$ \cite{Prince2023}.
+
+\subsection{Generare e modificare i dati}\label{sec:vae-generazione}
+Dopo il training l'encoder non serve più: per generare un nuovo dato campioniamo $z$ dalla prior $\mathcal{N}(0, I)$ e lo passiamo al decoder. È il contrario di quello che succedeva con l'autoencoder classico, dove dopo il training si buttava via il decoder.
+
+È il termine KL a rendere possibile la generazione. Ha costretto i codici del training set a occupare la regione in cui la prior ha la sua massa di probabilità. Un codice campionato dalla prior, quindi, cade in una regione che il decoder conosce.
+
+La figura~\ref{fig:latent-space} lo mostra su un autoencoder e un VAE con codice in 2D, addestrati sulle stesse cifre $8 \times 8$ della figura~\ref{fig:autoencoder}. I codici dell'autoencoder occupano una regione arbitraria (da circa $-31$ a $4$ sul primo asse), e la prior ne copre solo un angolo: campionando da $\mathcal{N}(0, I)$ otteniamo quasi solo dei 5, dei 7 e dei 9. I codici del VAE, invece, riempiono la regione della prior, e i campioni vengono decodificati in cifre di tutti i tipi.
+
+\begin{figure}[htbp]
+\centering
+\begin{widget}{latent-space}[model=vae]
+\begin{tikzpicture}[font=\scriptsize]
+  % colori delle dieci classi (gli stessi del widget)
+  \definecolor{lsC0}{HTML}{4E79A7}\definecolor{lsC1}{HTML}{F28E2B}\definecolor{lsC2}{HTML}{E15759}\definecolor{lsC3}{HTML}{76B7B2}\definecolor{lsC4}{HTML}{59A14F}\definecolor{lsC5}{HTML}{EDC948}\definecolor{lsC6}{HTML}{B07AA1}\definecolor{lsC7}{HTML}{FF9DA7}\definecolor{lsC8}{HTML}{9C755F}\definecolor{lsC9}{HTML}{BAB0AC}
+  % ---- autoencoder: 25 codici per classe; il cerchio tratteggiato è la prior N(0, I) (raggi 1 e 2)
+  \begin{scope}[xshift=0cm]
+    \draw[RuleGray] (0,0) rectangle (4,4);
+    \draw[RuleGray!60] (0,1.846) -- (4,1.846) (3.385,0) -- (3.385,4);
+    \foreach \v/\p in {-30/0.308, -20/1.333, -10/2.359, 0/3.385} { \draw[TextGray] (\p,0) -- (\p,-0.07) node[below, font=\tiny] {$\v$}; }
+    \foreach \v/\p in {-10/0.821, 0/1.846, 10/2.872, 20/3.897} { \draw[TextGray] (0,\p) -- (-0.07,\p) node[left, font=\tiny] {$\v$}; }
+    \foreach \x/\y in {3.31/2.76, 3.28/2.65, 3.29/2.92, 3.20/3.01, 3.55/2.64, 3.59/2.77, 3.38/2.65, 3.33/2.87, 3.45/2.89, 3.35/2.78, 3.31/3.02, 3.29/3.49, 3.36/3.22, 3.37/2.97, 3.40/2.47, 3.69/2.62, 3.45/2.53, 3.53/2.80, 3.32/2.92, 3.55/2.63, 3.43/2.60, 3.27/3.16, 3.40/3.08, 3.40/2.64, 3.40/3.00} \fill[lsC0] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.89/1.76, 2.50/1.78, 2.89/1.78, 2.65/1.77, 2.55/1.74, 3.24/1.32, 2.54/1.64, 2.58/1.82, 2.78/1.63, 0.26/3.14, 2.91/1.70, 3.26/1.32, 2.69/1.61, 0.51/3.06, 3.04/2.60, 2.59/1.70, 2.87/1.83, 2.77/1.73, 3.33/1.24, 2.79/1.76, 3.00/2.24, 2.69/1.69, 2.90/1.78, 2.54/1.77, 2.45/1.72} \fill[lsC1] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {1.26/3.03, 2.06/2.46, 2.82/1.90, 1.51/3.04, 2.26/2.56, 2.12/2.50, 1.30/3.49, 1.79/3.09, 2.08/2.51, 3.06/1.66, 1.67/2.90, 1.92/2.49, 2.27/2.51, 1.13/3.55, 1.98/2.45, 1.91/2.59, 2.01/2.57, 1.79/3.07, 1.92/2.67, 1.80/2.81, 2.25/2.34, 2.33/2.41, 2.28/2.40, 2.38/2.36, 2.48/2.37} \fill[lsC2] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.67/2.49, 2.07/3.24, 2.75/2.55, 2.57/2.69, 2.66/2.42, 2.29/3.03, 2.69/2.71, 1.82/3.53, 2.64/2.52, 2.73/2.50, 2.66/2.61, 2.75/2.45, 2.54/2.85, 2.75/2.45, 2.79/2.36, 2.65/2.42, 2.74/2.65, 2.69/2.64, 2.80/2.58, 3.14/2.23, 2.70/2.69, 2.62/2.66, 2.48/2.75, 2.68/2.69, 2.50/2.64} \fill[lsC3] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.65/1.40, 2.29/1.37, 2.88/1.26, 2.48/0.79, 2.61/1.47, 2.59/0.40, 3.49/1.59, 2.47/0.79, 2.88/0.89, 2.47/0.89, 2.97/1.54, 2.54/1.09, 2.46/1.15, 2.77/0.86, 2.51/1.44, 2.24/0.61, 3.28/1.68, 2.85/1.16, 2.34/0.63, 2.89/1.20, 2.62/1.49, 2.69/1.14, 3.02/1.16, 2.14/0.48, 2.85/1.19} \fill[lsC4] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {3.23/2.00, 3.30/1.94, 3.35/2.09, 3.25/1.88, 2.60/2.96, 3.26/2.25, 2.95/2.36, 3.19/2.18, 3.22/2.19, 3.36/1.98, 3.21/2.11, 3.12/2.44, 3.35/1.90, 3.30/1.86, 3.24/2.30, 3.18/2.08, 3.27/2.27, 3.23/2.21, 3.24/2.25, 3.35/2.15, 3.36/1.89, 3.27/1.89, 2.57/2.92, 3.22/2.08, 3.26/1.93} \fill[lsC5] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {1.09/1.87, 1.98/1.78, 0.99/1.94, 1.26/1.96, 1.55/1.71, 1.40/1.66, 1.83/1.77, 0.47/2.28, 1.60/1.91, 1.23/2.06, 1.29/1.68, 1.12/1.90, 1.20/2.14, 1.76/1.88, 2.27/1.77, 1.35/1.95, 2.08/1.84, 2.80/1.82, 1.96/1.78, 1.12/1.70, 0.80/1.74, 1.85/1.55, 1.00/2.02, 1.27/1.57, 1.74/1.73} \fill[lsC6] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {3.44/1.74, 3.39/1.73, 3.10/1.64, 3.31/1.76, 3.42/1.79, 3.30/1.74, 3.46/1.71, 3.29/1.74, 3.33/1.77, 3.45/1.62, 3.42/1.76, 3.45/1.68, 3.35/1.76, 3.34/1.81, 3.45/1.73, 3.29/1.70, 3.34/1.80, 3.25/1.72, 3.41/1.79, 3.32/1.74, 3.46/1.80, 3.66/1.71, 3.37/1.73, 3.24/1.78, 3.50/1.77} \fill[lsC7] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.81/1.77, 2.99/1.92, 3.05/1.81, 2.91/2.00, 3.02/1.91, 2.82/2.09, 2.99/1.98, 2.95/1.96, 3.12/1.92, 2.67/2.31, 2.26/2.10, 3.05/1.90, 3.12/1.95, 2.91/2.04, 3.08/1.84, 2.79/2.05, 3.12/1.83, 2.83/2.06, 3.06/2.11, 3.12/1.97, 2.89/2.04, 2.94/2.02, 3.09/1.64, 2.84/2.17, 3.04/1.88} \fill[lsC8] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.99/2.79, 3.07/2.33, 2.92/2.66, 3.44/1.93, 2.60/3.17, 2.72/2.99, 3.42/0.99, 2.87/2.80, 3.05/2.38, 2.96/2.68, 2.92/2.65, 2.79/3.02, 2.38/3.07, 2.83/2.85, 2.96/2.57, 3.04/2.73, 3.40/1.16, 3.07/2.53, 2.82/2.83, 2.94/2.75, 3.48/1.18, 2.76/2.94, 2.81/2.85, 2.98/2.55, 2.96/2.53} \fill[lsC9] (\x,\y) circle (0.75pt);
+    \draw[densely dashed, thick] (3.385,1.846) circle (0.1026) circle (0.2051);
+    \node[above] at (2,4.05) {\textbf{autoencoder}};
+    \node at (2,-0.55) {$z_1$};
+    \node[rotate=90] at (-0.65,2) {$z_2$};
+  \end{scope}
+  % ---- VAE: 25 codici per classe; il cerchio tratteggiato è la prior N(0, I) (raggi 1 e 2)
+  \begin{scope}[xshift=5.2cm]
+    \draw[RuleGray] (0,0) rectangle (4,4);
+    \draw[RuleGray!60] (0,2.000) -- (4,2.000) (2.000,0) -- (2.000,4);
+    \foreach \v/\p in {-3/0.235, -2/0.824, -1/1.412, 0/2.000, 1/2.588, 2/3.176, 3/3.765} { \draw[TextGray] (\p,0) -- (\p,-0.07) node[below, font=\tiny] {$\v$}; }
+    \foreach \v/\p in {-3/0.235, -2/0.824, -1/1.412, 0/2.000, 1/2.588, 2/3.176, 3/3.765} { \draw[TextGray] (0,\p) -- (-0.07,\p) node[left, font=\tiny] {$\v$}; }
+    \foreach \x/\y in {1.50/1.51, 1.38/1.57, 1.40/1.16, 1.34/1.32, 1.70/1.35, 1.64/1.19, 1.56/1.54, 1.48/1.36, 1.54/1.10, 1.63/1.45, 1.40/1.05, 1.43/0.98, 1.61/0.95, 1.46/1.18, 1.60/1.57, 1.74/1.42, 1.64/1.33, 1.58/1.17, 1.46/1.34, 1.62/1.32, 1.47/1.39, 1.40/1.23, 1.51/1.02, 1.51/1.43, 1.63/1.20} \fill[lsC0] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.17/2.96, 2.43/3.00, 2.20/2.88, 2.48/2.85, 2.45/3.08, 1.78/1.95, 2.44/3.36, 2.58/2.42, 1.70/3.26, 3.59/1.41, 1.74/3.28, 1.77/2.74, 1.93/3.33, 3.78/1.70, 1.83/1.88, 2.28/3.34, 2.29/2.73, 2.21/3.28, 1.81/1.93, 2.33/3.15, 1.80/1.91, 2.30/3.28, 2.36/2.92, 2.51/2.73, 2.49/3.13} \fill[lsC1] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {3.07/1.95, 3.14/2.60, 1.81/2.94, 2.92/1.87, 2.66/2.02, 2.91/2.37, 3.05/1.59, 2.88/1.57, 3.04/2.41, 1.79/2.58, 2.93/2.01, 3.15/2.29, 2.86/2.19, 3.31/1.49, 3.15/2.32, 2.96/2.20, 3.02/2.33, 2.96/1.69, 2.91/2.10, 2.96/2.01, 3.23/2.85, 2.75/2.28, 2.79/2.26, 2.87/2.46, 2.73/2.23} \fill[lsC2] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.52/1.61, 2.41/1.17, 2.38/1.48, 2.55/1.52, 2.50/1.65, 2.55/1.28, 2.51/1.36, 2.67/0.90, 2.56/1.55, 2.54/1.45, 2.54/1.37, 2.51/1.46, 2.45/1.24, 2.53/1.49, 2.52/1.67, 2.44/1.70, 2.53/1.21, 2.51/1.45, 2.41/1.34, 2.20/1.57, 2.43/1.30, 2.49/1.41, 2.58/1.35, 2.37/1.19, 2.51/1.42} \fill[lsC3] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {1.43/2.78, 1.46/3.28, 1.47/2.35, 1.17/2.80, 1.42/2.83, 1.59/2.14, 1.92/2.15, 1.26/2.74, 1.69/2.11, 1.36/2.74, 1.50/2.50, 1.00/2.70, 1.12/2.49, 1.52/2.37, 1.54/2.80, 1.01/2.91, 1.85/2.43, 1.48/2.41, 1.07/2.86, 1.45/2.38, 1.58/3.10, 1.39/2.52, 1.64/2.19, 0.99/2.81, 1.42/2.41} \fill[lsC4] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.26/2.03, 2.26/2.08, 2.11/1.88, 2.31/2.31, 2.38/1.03, 2.03/1.51, 2.10/1.74, 2.14/1.73, 2.12/1.70, 2.17/2.19, 2.17/1.77, 2.07/1.39, 2.29/2.23, 2.28/2.23, 2.07/1.60, 2.31/1.86, 2.04/1.56, 2.12/1.67, 2.01/1.51, 2.09/1.78, 2.20/2.19, 2.30/2.24, 2.41/1.00, 2.17/1.93, 2.23/2.18} \fill[lsC5] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {0.80/1.78, 1.29/1.90, 0.82/1.64, 0.86/1.59, 1.12/1.70, 1.19/1.87, 1.14/2.07, 1.09/2.03, 1.14/1.89, 0.92/1.71, 0.96/2.00, 0.90/1.77, 0.93/1.64, 1.11/1.71, 1.36/1.76, 0.92/1.78, 1.32/1.96, 1.64/2.16, 1.30/2.01, 1.05/1.80, 0.92/1.70, 0.97/2.29, 0.69/1.65, 1.07/2.00, 1.30/1.91} \fill[lsC6] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {1.96/2.38, 1.95/2.55, 1.89/2.73, 2.12/2.45, 1.93/2.45, 2.03/2.61, 1.87/2.33, 2.02/2.57, 2.12/2.58, 1.85/2.33, 2.00/2.46, 1.89/2.33, 2.01/2.57, 2.06/2.46, 1.90/2.30, 1.95/2.55, 2.10/2.55, 2.08/2.73, 1.89/2.43, 2.08/2.50, 1.92/2.35, 1.85/2.15, 2.03/2.43, 2.15/2.60, 1.91/2.29} \fill[lsC7] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.48/2.91, 2.38/2.50, 2.15/2.64, 2.43/1.76, 2.31/2.15, 2.15/1.70, 2.40/2.03, 2.40/2.32, 2.47/2.42, 2.42/1.72, 2.29/1.95, 2.45/2.45, 2.22/2.16, 2.31/1.84, 2.53/2.62, 2.60/1.81, 2.42/2.62, 2.46/1.86, 1.87/1.94, 2.30/2.22, 2.37/1.87, 2.46/2.01, 1.84/2.44, 2.17/1.61, 2.30/2.52} \fill[lsC8] (\x,\y) circle (0.75pt);
+    \foreach \x/\y in {2.01/1.37, 2.05/1.58, 2.28/1.16, 2.06/2.15, 2.50/0.72, 2.34/1.03, 1.80/1.98, 2.27/1.09, 2.08/1.44, 2.20/1.37, 2.07/1.18, 2.25/0.95, 2.54/1.02, 2.26/1.09, 2.15/1.26, 1.99/1.31, 1.83/1.88, 2.12/1.07, 2.20/1.08, 2.13/1.13, 1.81/2.08, 2.15/1.09, 2.33/1.13, 2.21/1.33, 2.07/1.37} \fill[lsC9] (\x,\y) circle (0.75pt);
+    \draw[densely dashed, thick] (2.000,2.000) circle (0.5882) circle (1.1765);
+    \node[above] at (2,4.05) {\textbf{VAE}};
+    \node at (2,-0.55) {$z_1$};
+    \node[rotate=90] at (-0.65,2) {$z_2$};
+  \end{scope}
+  % legenda delle classi
+  \foreach \c in {0,...,9} { \fill[lsC\c] (9.75,{3.75-0.4*\c}) circle (2pt); \node[right] at (9.85,{3.75-0.4*\c}) {\c}; }
+  % campioni dal prior N(0, I) decodificati dai due modelli
+  \node[left, align=right] at (1.85,-1.57) {autoencoder:\\$z \sim \mathcal{N}(0, I)$};
+  \begin{scope}[shift={(2.15,-1.25)}]
+    \pixgrid{(0.00,0)}{0.08}{0,0,4,48,81,94,93,55,0,0,49,92,30,48,97,31,0,2,41,30,5,59,80,2,0,3,28,15,47,96,49,0,0,2,13,14,67,76,12,0,0,4,24,34,92,27,0,0,0,0,1,28,89,0,0,0,0,0,3,76,34,0,0,0}
+    \pixgrid{(0.75,0)}{0.08}{0,0,28,87,92,92,45,2,0,3,59,68,63,94,43,0,0,4,28,9,45,93,20,0,0,2,24,41,91,87,32,0,0,3,38,82,98,80,26,0,0,1,18,81,77,23,5,0,0,0,10,93,29,0,0,0,0,0,40,81,8,0,0,0}
+    \pixgrid{(1.50,0)}{0.08}{0,4,59,91,94,72,13,2,0,34,91,59,79,59,4,0,0,26,41,7,57,26,1,0,0,16,70,67,80,50,24,0,0,13,68,87,75,19,3,0,0,1,9,86,31,2,0,0,0,1,29,84,10,1,0,0,0,2,76,49,2,0,0,0}
+    \pixgrid{(2.25,0)}{0.08}{0,3,64,85,77,56,17,1,0,20,91,63,68,82,13,0,0,17,76,49,81,55,3,0,0,4,68,80,72,18,1,0,0,7,68,94,44,4,0,0,0,11,76,83,48,9,0,0,0,8,76,68,56,6,0,0,0,4,75,77,23,5,1,0}
+    \pixgrid{(3.00,0)}{0.08}{0,3,67,76,83,79,38,0,0,18,93,56,46,27,7,0,0,35,90,35,23,2,0,0,0,36,97,82,84,66,3,0,0,13,44,23,35,89,27,0,0,1,2,1,13,89,25,0,0,4,39,34,69,80,6,0,0,6,73,85,57,17,1,0}
+    \pixgrid{(3.75,0)}{0.08}{0,0,26,82,95,91,40,3,0,5,56,65,65,93,41,1,0,6,24,8,54,91,24,0,0,4,41,70,96,89,55,0,0,3,43,83,97,58,14,0,0,1,6,76,69,8,3,0,0,0,12,93,28,1,0,0,0,0,36,71,7,0,0,0}
+    \pixgrid{(4.50,0)}{0.08}{0,0,48,90,95,65,11,1,0,12,76,48,76,82,4,0,0,6,11,3,77,67,2,0,0,3,23,58,96,82,49,0,0,6,66,96,94,56,24,0,0,2,18,84,30,3,2,0,0,0,30,85,9,1,0,0,0,0,63,57,3,0,0,0}
+    \pixgrid{(5.25,0)}{0.08}{0,27,84,97,88,32,7,2,0,52,93,68,84,22,2,0,0,21,27,14,80,7,1,0,0,4,46,67,86,26,27,0,0,11,79,95,56,16,6,0,0,7,59,93,14,2,0,0,0,6,78,82,4,1,0,0,0,20,95,44,2,0,0,0}
+    \pixgrid{(6.00,0)}{0.08}{0,0,21,73,93,96,56,6,0,4,45,60,58,93,63,1,0,7,29,17,50,93,34,0,0,5,44,74,94,89,38,0,0,3,26,59,96,60,10,0,0,1,5,67,77,15,3,0,0,0,9,91,35,1,0,0,0,0,29,70,11,0,0,0}
+    \pixgrid{(6.75,0)}{0.08}{0,0,20,69,87,93,72,24,0,3,38,63,45,85,83,6,0,6,34,41,38,88,41,0,0,3,40,70,91,85,20,0,0,1,15,38,96,65,11,0,0,1,8,64,78,23,3,0,0,0,7,89,31,0,0,0,0,0,28,82,16,0,0,0}
+  \end{scope}
+  \node[left, align=right] at (1.85,-2.62) {VAE:\\$z \sim \mathcal{N}(0, I)$};
+  \begin{scope}[shift={(2.15,-2.30)}]
+    \pixgrid{(0.00,0)}{0.08}{0,2,47,86,64,16,0,0,0,22,77,69,52,41,1,0,0,19,48,41,46,25,0,0,0,2,20,69,83,31,2,0,0,0,4,18,38,75,31,0,0,1,2,0,4,39,72,1,0,2,30,41,20,28,75,10,0,1,46,89,93,88,57,16}
+    \pixgrid{(0.75,0)}{0.08}{0,2,51,86,85,48,8,0,0,19,85,62,62,67,13,0,0,19,62,28,47,54,7,0,0,11,51,69,82,44,4,0,0,2,27,53,72,69,12,0,0,3,22,14,28,82,26,0,0,5,46,38,52,83,22,0,0,2,53,90,84,39,4,0}
+    \pixgrid{(1.50,0)}{0.08}{0,0,5,25,71,75,20,0,0,1,24,73,77,76,28,1,0,11,71,76,57,75,23,0,0,20,77,70,76,82,17,0,0,10,46,44,56,78,17,0,0,3,28,21,48,82,15,0,0,1,16,34,65,80,19,0,0,0,4,22,76,66,17,0}
+    \pixgrid{(2.25,0)}{0.08}{0,0,6,72,53,5,0,0,0,0,43,89,25,2,0,0,0,3,79,52,3,0,0,0,0,8,83,37,14,5,1,0,0,13,92,83,82,63,17,0,0,10,93,73,36,53,66,1,0,1,66,77,20,56,82,4,0,0,8,67,96,88,42,1}
+    \pixgrid{(3.00,0)}{0.08}{0,0,1,10,62,26,0,0,0,0,1,56,98,40,2,0,0,2,35,97,98,33,1,0,0,23,73,88,93,17,0,0,0,20,67,68,96,26,3,0,0,15,53,76,99,54,9,0,0,3,9,28,99,48,0,0,0,0,0,13,95,59,6,0}
+    \pixgrid{(3.75,0)}{0.08}{0,2,44,78,84,60,14,0,0,14,84,66,54,56,14,0,0,24,80,35,30,38,8,0,0,22,77,77,79,41,3,0,0,6,42,61,72,60,8,0,0,2,21,20,37,80,19,0,0,4,40,41,57,78,17,0,0,2,45,85,80,38,4,0}
+    \pixgrid{(4.50,0)}{0.08}{0,0,25,62,76,58,12,0,0,7,73,62,60,76,16,0,0,22,81,42,34,67,15,0,0,26,76,56,58,73,15,0,0,12,47,32,37,73,21,0,0,6,34,9,22,80,25,0,0,4,46,41,59,83,20,0,0,0,24,71,82,54,12,0}
+    \pixgrid{(5.25,0)}{0.08}{0,0,9,74,68,12,0,0,0,1,54,94,59,22,1,0,0,10,88,68,14,17,2,0,0,25,90,54,31,30,6,0,0,30,91,68,52,59,21,0,0,16,93,51,24,75,41,0,0,1,72,82,56,87,41,0,0,0,11,70,92,70,15,0}
+    \pixgrid{(6.00,0)}{0.08}{0,4,53,84,87,58,13,0,0,19,87,69,62,64,17,0,0,23,75,33,35,43,7,0,0,17,66,73,74,28,2,0,0,4,36,62,79,42,3,0,0,2,27,26,58,71,10,0,0,5,44,48,64,68,11,0,0,4,55,88,75,29,3,0}
+    \pixgrid{(6.75,0)}{0.08}{0,4,58,90,84,32,3,0,0,25,90,65,76,64,10,0,0,20,58,21,59,60,7,0,0,7,29,41,78,39,1,0,0,1,14,45,83,32,1,0,0,2,25,40,62,53,8,0,0,6,54,64,70,72,22,1,0,4,60,90,78,44,11,1}
+  \end{scope}
+\end{tikzpicture}
+\end{widget}
+\caption{Lo spazio latente di un autoencoder (a sinistra) e di un VAE (a destra), entrambi con codice in 2D e addestrati sul dataset \emph{digits} di scikit-learn: ogni punto è il codice di una cifra (per il VAE, la media $\mu_{z \mid x}$), con un colore per classe. I cerchi tratteggiati sono la prior $\mathcal{N}(0, I)$, con raggio 1 e 2. Sotto, dieci codici campionati dalla prior e decodificati dai due modelli. Nell'autoencoder la prior copre solo un angolo dello spazio latente, e genera quasi solo 5, 7 e 9. Nel VAE i codici riempiono la regione della prior, e i campioni sono cifre di tutti i tipi.}
+\label{fig:latent-space}
+\end{figure}
+
+Visto che lo spazio latente ha solo due dimensioni, possiamo anche disegnarlo: decodifichiamo una griglia di codici e otteniamo la figura~\ref{fig:vae-manifold}. Le cifre cambiano gradualmente, perché codici vicini generano immagini simili, e tra due cifre diverse il decoder genera delle forme intermedie.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.48\textwidth]{images/vae-manifold.png}
+\caption{Le cifre generate dal decoder del VAE della figura~\ref{fig:latent-space}, su una griglia di $12 \times 12$ codici: $z_1$ cresce da sinistra a destra e $z_2$ dal basso verso l'alto. Le coordinate sono i quantili della prior, da $-1.64$ a $1.64$, in modo che tra due righe (o due colonne) vicine ci sia sempre la stessa massa di probabilità \cite{Kingma2014}.}
+\label{fig:vae-manifold}
+\end{figure}
+
+Le immagini generate da un VAE tendono però a essere sfocate, in parte a causa del modello gaussiano di $p_\theta(x \mid z)$, e in parte a causa dell'approssimazione della posterior \cite{Prince2023}. Le GAN, che vedremo nella prossima sezione, generano immagini più nitide.
+
+\paragraph{Disentanglement.} La prior ha covarianza diagonale, quindi le sue componenti sono indipendenti, e il termine KL spinge anche le componenti dei codici in questa direzione. Questo favorisce il \textbf{disentanglement} dei fattori di variazione, ovvero ogni componente di $z$ tende a controllare un fattore diverso dei dati \cite{Kingma2014}. Ad esempio, in un VAE addestrato su immagini di volti, $z_1$ può controllare quanto il volto sorride e $z_2$ l'orientamento della testa.
+
+Variando una sola componente, e lasciando fisse le altre, cambia un solo attributo dell'immagine. Il risultato, però, non è garantito: per incoraggiarlo si aggiungono dei termini di regolarizzazione, come nel $\beta$-VAE.
+
+\paragraph{Editing.} Lo stesso meccanismo permette di modificare un dato esistente:
+\begin{enumerate}
+    \item l'input $x$ passa nell'encoder, che restituisce la distribuzione dei suoi codici.
+    \item si campiona un codice $z$ (oppure si prende direttamente la media $\mu_{z \mid x}$).
+    \item si modificano alcune componenti di $z$.
+    \item il codice modificato passa nel decoder, che genera la versione modificata di $x$.
+\end{enumerate}
+Ad esempio, su immagini di volti si può cambiare l'orientamento della testa o la direzione della luce, lasciando invariato il resto \cite{Kulkarni2015}.
+
+\subsection{VAE condizionati}\label{sec:cvae}
+A inizio capitolo abbiamo visto i modelli generativi condizionati, che imparano $p(x \mid y)$. Un VAE può sfruttare allo stesso modo l'etichetta $y$ di un esempio, ad esempio la classe di una cifra: si parla di \textbf{Conditional VAE} (CVAE) \cite{Sohn2015}. L'etichetta entra sia nell'encoder, insieme a $x$, sia nel decoder, insieme a $z$ (figura~\ref{fig:cvae}), e l'ELBO diventa:
+\[
+    \log p_\theta(x \mid y) \geq \mathbb{E}_{z \sim q_\phi(z \mid x, y)}[\log p_\theta(x \mid z, y)] - D_{KL}(q_\phi(z \mid x, y) \,\|\, p(z))
+\]
+Il decoder conosce già la classe, quindi il codice latente non deve più descriverla, e può concentrarsi sullo stile: lo spessore del tratto, l'inclinazione, la forma. Per generare una cifra di una classe a scelta fissiamo $y$ e campioniamo $z$ dalla prior. Se invece prendiamo il codice di una cifra esistente e cambiamo $y$, otteniamo un'altra cifra scritta con lo stesso stile.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth,
+  rete/.style={draw=Accent!60, fill=Accent!8, minimum height=9mm, inner sep=4pt, rounded corners=2pt},
+  dato/.style={draw=RuleGray, minimum size=7mm, inner sep=2pt}]
+  \node[dato, fill=Accent!75, text=white] (x) at (0,0.55) {$x$};
+  \node[dato, fill=FigColor!20] (y1) at (0,-0.55) {$y$};
+  \node[rete] (enc) at (1.95,0) {encoder};
+  \node[dato, fill=ObsColor!30, font=\scriptsize, inner xsep=5pt] (par) at (4.63,0) {$\mu_{z \mid x, y}$, $\log \sigma^2_{z \mid x, y}$};
+  \node[dato, fill=ObsColor!55] (z) at (7.1,0.55) {$z$};
+  \node[dato, fill=FigColor!20] (y2) at (7.1,-0.55) {$y$};
+  \node[rete] (dec) at (9.05,0) {decoder};
+  \node[dato, fill=Accent!35] (xh) at (10.85,0) {$\hat{x}$};
+  \draw[->] (x) -- (enc);
+  \draw[->] (y1) -- (enc);
+  \draw[->] (enc) -- (par);
+  \draw[->] (par) -- (z);
+  \draw[->] (z) -- (dec);
+  \draw[->] (y2) -- (dec);
+  \draw[->] (dec) -- (xh);
+  \node[font=\scriptsize] (eps) at (7.1,1.55) {$\varepsilon \sim \mathcal{N}(0, I)$};
+  \draw[->] (eps) -- (z);
+\end{tikzpicture}
+\caption{Un VAE condizionato: l'etichetta $y$ entra sia nell'encoder, insieme all'input $x$, sia nel decoder, insieme al codice $z$. Il codice non deve descrivere la classe, che il decoder conosce già, e può concentrarsi sullo stile.}
+\label{fig:cvae}
+\end{figure}
+
+\section{Generative Adversarial Network}\label{sec:gan}
+I modelli autoregressivi massimizzano direttamente la likelihood dei dati, e i VAE ne massimizzano un lower bound. Le \textbf{Generative Adversarial Network} (GAN) \cite{Goodfellow2014} rinunciano invece a modellare $p(x)$. Nella tassonomia della figura~\ref{fig:tassonomia-generativi} sono modelli a densità implicita: imparano soltanto a campionare dalla distribuzione dei dati.
+
+Supponiamo di avere dei dati $x^{(i)}$ campionati da una distribuzione $p_{data}(x)$, da cui vogliamo campionare. Come nel VAE, introduciamo una variabile latente $z$ con una prior semplice $p(z)$, ad esempio una gaussiana standard. Campioniamo $z$ e lo passiamo a una rete, il \textbf{generatore}, che restituisce $x = G(z)$. Il risultato è un campione di una distribuzione $p_G$, detta distribuzione del generatore, e vogliamo che sia $p_G = p_{data}$.
+
+Il problema è come addestrare $G$. Non possiamo calcolare $p_G(x)$, quindi non possiamo utilizzare la Maximum Likelihood Estimation. Non abbiamo nemmeno un target con cui confrontare $G(z)$, come succedeva con la ricostruzione negli autoencoder. L'idea delle GAN è affidare la valutazione a una seconda rete, addestrata a distinguere i dati veri da quelli generati.
+
+\subsection{Generatore e discriminatore}\label{sec:gan-architettura}
+L'architettura è fatta da due reti neurali (figura~\ref{fig:gan-schema}):
+\begin{itemize}
+    \item \textbf{Generatore} $G$: trasforma un codice $z$, campionato dalla prior, in un campione $G(z)$. Prova a produrre campioni realistici.
+    \item \textbf{Discriminatore} $D$: riceve un campione $x$ e restituisce $D(x) \in [0, 1]$, la probabilità che $x$ sia un dato vero, preso dal training set, invece che un dato generato. È quindi un classificatore binario: vero (1) o falso (0).
+\end{itemize}
+Il generatore viene addestrato a ingannare il discriminatore, ovvero a produrre campioni che il discriminatore classifica come veri. Il discriminatore, invece, viene addestrato a non farsi ingannare. Le due reti competono, da cui il nome \emph{adversarial}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth,
+  rete/.style={draw=Accent!60, fill=Accent!8, minimum height=10mm, minimum width=14mm, rounded corners=2pt},
+  dato/.style={draw=RuleGray, minimum size=8mm, inner sep=2pt}]
+  \node[dato, fill=ObsColor!30] (z) at (0,0.9) {$z$};
+  \node[rete] (g) at (2.0,0.9) {$G$};
+  \node[dato, fill=Accent!35] (xf) at (4.0,0.9) {$G(z)$};
+  \node[dato, fill=Accent!75, text=white] (xr) at (4.0,-0.7) {$x$};
+  \node[rete, fill=FigColor!12, draw=FigColor!60] (d) at (6.4,0.1) {$D$};
+  \node[right, align=left] (out) at (7.7,0.1) {$D(\cdot) \in [0, 1]$\\{\scriptsize vero (1) o falso (0)}};
+  \draw[->] (z) -- (g);
+  \draw[->] (g) -- (xf);
+  \draw[->] (xf.east) -- ++(0.55,0) |- ([yshift=2mm]d.west);
+  \draw[->] (xr.east) -- ++(0.55,0) |- ([yshift=-2mm]d.west);
+  \draw[->] (d) -- (out);
+  \node[font=\scriptsize, TextGray, below=1mm of z] {$z \sim p(z)$};
+  \node[font=\scriptsize, TextGray, above=1mm of g] {generatore};
+  \node[font=\scriptsize, TextGray, above=1mm of xf] {campione generato};
+  \node[font=\scriptsize, TextGray, below=1mm of xr] {dato vero, $x \sim p_{data}$};
+  \node[font=\scriptsize, TextGray, above=1mm of d] {discriminatore};
+\end{tikzpicture}
+\caption{L'architettura di una GAN. Il generatore $G$ trasforma un codice $z$, campionato dalla prior, in un campione $G(z)$. Il discriminatore $D$ riceve un dato vero oppure un campione generato, e restituisce la probabilità che sia vero. Il generatore viene addestrato a ingannare il discriminatore.}
+\label{fig:gan-schema}
+\end{figure}
+
+\subsection{Le loss di discriminatore e generatore}\label{sec:gan-loss}
+Il discriminatore è un classificatore binario, quindi come loss possiamo utilizzare la cross-entropy binaria, con etichetta 1 per i dati veri e 0 per quelli generati. Considerando fissato il generatore:
+\[
+    J_D = \mathbb{E}_{x \sim p_{data}}[-\log D(x)] + \mathbb{E}_{z \sim p(z)}[-\log(1 - D(G(z)))]
+\]
+da minimizzare rispetto a $D$. Il primo termine è piccolo se $D(x)$ è vicino a 1 sui dati veri. Il secondo è piccolo se $D(G(z))$ è vicino a 0 sui dati generati, ovvero se il discriminatore riconosce i falsi.
+
+Il generatore, con il discriminatore fissato, vuole il contrario: che $D(G(z))$ sia vicino a 1. Una possibile loss è quindi:
+\[
+    J_G = \mathbb{E}_{z \sim p(z)}[\log(1 - D(G(z)))]
+\]
+da minimizzare rispetto a $G$: è minima quando il discriminatore classifica come veri i campioni generati. A $J_G$ possiamo sommare una costante senza cambiare il suo minimo. Visto che il discriminatore è fissato, il termine $\mathbb{E}_{x \sim p_{data}}[\log D(x)]$ non dipende dai pesi di $G$, e possiamo usarlo come costante:
+\[
+    J_G = \mathbb{E}_{x \sim p_{data}}[\log D(x)] + \mathbb{E}_{z \sim p(z)}[\log(1 - D(G(z)))] = -J_D
+\]
+In altre parole, il discriminatore minimizza $J_D$, mentre il generatore minimizza $-J_D$, ovvero lo massimizza. Chiamando $V(G, D) = -J_D$ otteniamo un unico problema di ottimizzazione:
+\[
+    \min_G \max_D V(G, D) = \min_G \max_D \Big( \mathbb{E}_{x \sim p_{data}}[\log D(x)] + \mathbb{E}_{z \sim p(z)}[\log(1 - D(G(z)))] \Big)
+\]
+Il discriminatore vuole massimizzare $V$, con $D(x) = 1$ sui dati veri e $D(G(z)) = 0$ su quelli generati. Il generatore vuole minimizzarlo, con $D(G(z)) = 1$. Si parla di \textbf{gioco minimax} tra le due reti.
+
+\subsection{Training alternato}\label{sec:gan-training}
+Il gioco si risolve alternando gli aggiornamenti delle due reti (algoritmo~\ref{alg:gan}): uno o più passi di ascesa del gradiente per il discriminatore, poi un passo di discesa per il generatore. Durante l'aggiornamento del discriminatore il generatore resta fermo, e i campioni generati sono semplici input.
+
+Durante l'aggiornamento del generatore, invece, è il discriminatore a restare fermo. L'errore viene propagato all'indietro attraverso il discriminatore, senza aggiornarne i pesi, fino al generatore. Il gradiente che arriva a $G$ passa quindi per $D$, con il segno cambiato, perché $G$ minimizza la quantità che $D$ massimizza. Nel paper originale si fa un solo passo sul discriminatore per ogni passo sul generatore, ovvero $k = 1$ \cite{Goodfellow2014}.
+
+\begin{algorithm}[htbp]
+\caption{Training di una GAN}\label{alg:gan}
+\begin{algorithmic}[1]
+\Require training set, prior $p(z)$, numero $k$ di passi sul discriminatore per ogni passo sul generatore
+\For{$t = 1, \dots, T$}
+    \For{$k$ passi}
+        \State campiona $m$ codici $z^{(1)}, \dots, z^{(m)}$ dalla prior e $m$ esempi $x^{(1)}, \dots, x^{(m)}$ dal training set
+        \State aggiorna $D$ con l'ascesa del gradiente di $\frac{1}{m}\sum_{i=1}^{m} \Big[\log D(x^{(i)}) + \log\big(1 - D(G(z^{(i)}))\big)\Big]$
+    \EndFor
+    \State campiona $m$ codici $z^{(1)}, \dots, z^{(m)}$ dalla prior
+    \State aggiorna $G$ con la discesa del gradiente di $\frac{1}{m}\sum_{i=1}^{m} \log\big(1 - D(G(z^{(i)}))\big)$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+Il training alternato ha una conseguenza pratica: non stiamo minimizzando una loss complessiva, quindi non ci sono curve di training da guardare per capire se il modello sta migliorando. Quando l'addestramento converge, ci aspettiamo che il discriminatore non riesca più a distinguere i campioni generati da quelli veri, e restituisca $D(x) = \frac{1}{2}$ ovunque.
+
+\begin{osservazione}[Perché non è l'algoritmo EM]
+Anche l'algoritmo EM, citato per il VAE nella sezione~\ref{sec:vae-encoder}, alterna due passi. La differenza è nell'obiettivo. Nell'algoritmo EM entrambi i passi fanno crescere la stessa funzione, l'ELBO: nessun passo può peggiorare il risultato del precedente, e la likelihood non diminuisce mai. Nella GAN, invece, le due reti ottimizzano la stessa funzione $V$ in direzioni opposte: il discriminatore la massimizza e il generatore la minimizza.
+
+Non cerchiamo un massimo, ma un punto di equilibrio tra due giocatori, e niente garantisce che gli aggiornamenti alternati lo raggiungano.
+
+Pensiamo a un esempio banale, $V(g, d) = g \cdot d$, con $g$ minimizzato e $d$ massimizzato. L'equilibrio è in $(0, 0)$. Se però $g > 0$, il discriminatore fa crescere $d$, e appena $d > 0$ il generatore fa diminuire $g$. Quando $g$ diventa negativo, il discriminatore inizia a far diminuire $d$, e così via. Gli aggiornamenti alternati fanno girare il punto $(g, d)$ attorno all'equilibrio, senza mai raggiungerlo.
+\end{osservazione}
+
+\paragraph{Loss non saturante.} All'inizio del training il generatore produce campioni pessimi, e il discriminatore li riconosce facilmente, quindi $D(G(z))$ è vicino a 0. Proprio vicino a 0, però, la funzione $\log(1 - D(G(z)))$ che il generatore deve minimizzare è quasi piatta (figura~\ref{fig:gan-saturazione}), e il gradiente che arriva al generatore è quasi nullo. Il generatore impara lentamente proprio quando è più lontano dall'obiettivo: è un caso di vanishing gradient. La soluzione è cambiare la loss del generatore, che invece di minimizzare $\log(1 - D(G(z)))$ minimizza:
+\[
+    -\log D(G(z))
+\]
+L'obiettivo è lo stesso, ovvero portare $D(G(z))$ a 1, ma ora la funzione è molto ripida vicino a 0, e il generatore riceve gradienti forti all'inizio del training. Si parla di loss \textbf{non saturante}, ed è quella utilizzata in pratica.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, >=Stealth, x=5cm, y=0.42cm]
+  % all'inizio del training D(G(z)) è vicino a 0
+  \fill[RuleGray!30] (0,-4.4) rectangle (0.1,4.6);
+  \node[TextGray, anchor=west] at (0.11,4.25) {inizio del training};
+  \draw[->, TextGray] (0,0) -- (1.1,0) node[right] {$D(G(z))$};
+  \draw[->, TextGray] (0,-4.4) -- (0,4.6);
+  \foreach \v in {-4,-2,2,4} \draw[TextGray] (0,\v) -- (-0.012,\v) node[left] {$\v$};
+  \draw[TextGray] (1,0) -- (1,0.2) node[above] {$1$};
+  \node[TextGray, below left] at (0,0) {$0$};
+  \draw[Accent, thick, domain=0:0.9817, samples=100] plot (\x, {ln(1-\x)});
+  \draw[ObsColor, thick, domain=0.0183:1, samples=100] plot (\x, {-ln(\x)});
+  \node[Accent, anchor=west] at (0.12,-3.0) {$\log(1 - D(G(z)))$: loss originale};
+  \node[ObsColor, anchor=west] at (0.12,2.4) {$-\log D(G(z))$: loss non saturante};
+\end{tikzpicture}
+\caption{Le due loss del generatore, entrambe da minimizzare, in funzione di $D(G(z))$. Entrambe spingono $D(G(z))$ verso 1. All'inizio del training, però, $D(G(z))$ è vicino a 0: la loss originale è quasi piatta e dà gradienti quasi nulli, mentre quella non saturante è ripida e dà gradienti forti.}
+\label{fig:gan-saturazione}
+\end{figure}
+
+\subsection{Ottimalità}\label{sec:gan-ottimalita}
+Perché proprio questo gioco minimax? Perché il suo minimo globale si ottiene quando $p_G = p_{data}$. Vediamo come si dimostra.
+
+Il campione $G(z)$, con $z \sim p(z)$, è per definizione un campione di $p_G$. Il secondo valore atteso si può quindi scrivere rispetto a $p_G$, e poi entrambi come integrali:
+\[
+\begin{aligned}
+    \min_G \max_D V(G, D) &= \min_G \max_D \Big( \mathbb{E}_{x \sim p_{data}}[\log D(x)] + \mathbb{E}_{x \sim p_G}[\log(1 - D(x))] \Big) \\
+    &= \min_G \max_D \int \Big( p_{data}(x) \log D(x) + p_G(x) \log(1 - D(x)) \Big)\, dx \\
+    &= \min_G \int \max_D \Big( p_{data}(x) \log D(x) + p_G(x) \log(1 - D(x)) \Big)\, dx
+\end{aligned}
+\]
+Nell'ultimo passaggio abbiamo portato il massimo dentro l'integrale. Se il discriminatore può essere una funzione qualsiasi, infatti, possiamo scegliere il valore $D(x)$ in modo indipendente per ogni $x$.
+
+\paragraph{Discriminatore ottimo.} Fissato $x$, chiamiamo $y = D(x)$, $a = p_{data}(x)$ e $b = p_G(x)$. Dobbiamo massimizzare:
+\[
+    f(y) = a \log y + b \log(1 - y), \qquad f'(y) = \frac{a}{y} - \frac{b}{1 - y}
+\]
+La derivata si annulla per $y = \frac{a}{a + b}$, che è un massimo, perché $f$ è concava. Il discriminatore ottimo, per un generatore $G$ fissato, è quindi:
+\[
+    D^*_G(x) = \frac{p_{data}(x)}{p_{data}(x) + p_G(x)}
+\]
+Ha un'interpretazione banale: restituisce la frazione di probabilità che spetta ai dati veri. Dove i dati generati sono molto più probabili di quelli veri vale circa 0, dove succede il contrario vale circa 1, e dove le due distribuzioni si equivalgono vale $\frac{1}{2}$.
+
+\paragraph{Generatore ottimo.} Sostituiamo $D^*_G$ nell'integrale e torniamo ai valori attesi:
+\[
+    \min_G \Big( \mathbb{E}_{x \sim p_{data}}\Big[\log \frac{p_{data}(x)}{p_{data}(x) + p_G(x)}\Big] + \mathbb{E}_{x \sim p_G}\Big[\log \frac{p_G(x)}{p_{data}(x) + p_G(x)}\Big] \Big)
+\]
+Moltiplichiamo l'argomento di entrambi i logaritmi per $\frac{2}{2}$, e portiamo fuori i due fattori $\frac{1}{2}$, i cui logaritmi sommati danno $-\log 4$:
+\[
+    \min_G \Big( \mathbb{E}_{x \sim p_{data}}\Big[\log \frac{2\, p_{data}(x)}{p_{data}(x) + p_G(x)}\Big] + \mathbb{E}_{x \sim p_G}\Big[\log \frac{2\, p_G(x)}{p_{data}(x) + p_G(x)}\Big] - \log 4 \Big)
+\]
+Visto che $\frac{2\, p}{p + q} = \frac{p}{(p + q)/2}$, i due valori attesi sono due KL divergence rispetto alla media delle due distribuzioni:
+\[
+\begin{aligned}
+    &\min_G \Big( D_{KL}\Big(p_{data} \,\Big\|\, \frac{p_{data} + p_G}{2}\Big) + D_{KL}\Big(p_G \,\Big\|\, \frac{p_{data} + p_G}{2}\Big) - \log 4 \Big) \\
+    &= \min_G \Big( 2\, JSD(p_{data}, p_G) - \log 4 \Big)
+\end{aligned}
+\]
+dove $JSD$ è la \textbf{divergenza di Jensen-Shannon}, una versione simmetrica della KL divergence:
+\[
+    JSD(p, q) = \frac{1}{2} D_{KL}\Big(p \,\Big\|\, \frac{p + q}{2}\Big) + \frac{1}{2} D_{KL}\Big(q \,\Big\|\, \frac{p + q}{2}\Big)
+\]
+La JSD non è mai negativa, perché è una somma di KL divergence, e vale zero solo quando le due distribuzioni coincidono. Il minimo globale del gioco, quindi, vale $-\log 4$, e si ottiene quando:
+\begin{enumerate}
+    \item il discriminatore è quello ottimo, $D^*_G(x) = \frac{p_{data}(x)}{p_{data}(x) + p_G(x)}$, qualunque sia il generatore.
+    \item il generatore è quello ottimo, ovvero $p_G = p_{data}$, con il discriminatore ottimo.
+\end{enumerate}
+In quel punto il discriminatore vale $D^*_G(x) = \frac{1}{2}$ per ogni $x$: non può fare di meglio che tirare a indovinare.
+
+Il risultato, però, va preso con cautela, per due motivi:
+\begin{itemize}
+    \item $G$ e $D$ sono reti neurali con un'architettura fissata, e non sappiamo se possono rappresentare il generatore e il discriminatore ottimi. La dimostrazione, invece, assume che $D$ possa essere una funzione qualsiasi.
+    \item Il risultato non dice niente sulla convergenza: il gioco ha un minimo globale, ma non è detto che il training alternato lo raggiunga.
+\end{itemize}
+Un fallimento tipico del training è il \textbf{mode collapse}: il generatore impara a produrre solo pochi tipi di campioni, che ingannano il discriminatore, e ignora il resto della distribuzione dei dati. Ad esempio, una GAN addestrata sulle cifre potrebbe generare solo degli 1, scritti in pochi modi diversi.
+
+La figura~\ref{fig:gan1d} mostra il training su un esempio in una dimensione, in cui possiamo calcolare tutto. I dati veri seguono una gaussiana $p_{data} = \mathcal{N}(2, 0.6^2)$, e il generatore è lineare, $G(z) = m + s\,z$, quindi anche $p_G = \mathcal{N}(m, s^2)$ è una gaussiana. Il discriminatore è una regressione logistica su $x$ e $x^2$, che può rappresentare esattamente il discriminatore ottimo\footnote{Il logit del discriminatore ottimo è $\log \frac{D^*_G(x)}{1 - D^*_G(x)} = \log p_{data}(x) - \log p_G(x)$, e per due gaussiane è un polinomio di secondo grado in $x$.}.
+
+All'inizio $p_G$ è lontana da $p_{data}$, e il discriminatore separa quasi perfettamente le due distribuzioni. Durante il training $p_G$ si sposta verso $p_{data}$, e $D$ si appiattisce, fino a valere $\frac{1}{2}$ ovunque.
+
+\begin{figure}[htbp]
+\centering
+\begin{widget}{gan1d}[loss=nonsat]
+\begin{tikzpicture}[font=\scriptsize]
+  % p_data = N(2, 0.6^2); generatore G(z) = m + s z, quindi p_G = N(m, s^2);
+  % discriminatore D(x) = sigmoide(a u^2 + b u + c) con u = (x - 1)/2.5;
+  % ogni iterazione fa 30 passi sul discriminatore e uno sul generatore, con la loss non saturante
+  % (densità: 1.15 cm per unità; D: 1.6 cm per unità)
+  \foreach \px/\t/\m/\s/\a/\b/\c/\v in {
+      0/0/-1.5/1.0/-5.556/13.194/2.247/-0.08,
+      3.65/10/0.120/0.617/-5.443/13.273/-0.001/-0.31,
+      7.3/20/1.145/0.306/-3.717/12.652/-2.096/-0.73,
+      10.95/150/1.991/0.600/0.002/0.063/-0.025/-1.39} {
+    \begin{scope}[xshift=\px cm, x=0.34cm, y=1cm]
+      \fill[ObsColor!25, domain=-0.2:4.2, samples=60] plot (\x, {1.15*exp(-(\x-2)*(\x-2)/0.72)/1.50398}) -- cycle;
+      \draw[ObsColor, thick, domain=-0.2:4.2, samples=60] plot (\x, {1.15*exp(-(\x-2)*(\x-2)/0.72)/1.50398});
+      \draw[Accent, thick, domain=-4.5:5.5, samples=201] plot (\x, {1.15*exp(max(-12,-(\x-\m)*(\x-\m)/(2*\s*\s)))/(2.50663*\s)});
+      \draw[FigColor, thick, densely dashed, domain=-4.5:5.5, samples=101] plot (\x, {1.6/(1+exp(-max(-9,min(9,\a*(\x-1)*(\x-1)/6.25+\b*(\x-1)/2.5+\c))))});
+      \draw[densely dotted, TextGray] (-4.5,0.8) -- (5.5,0.8);
+      \draw[->, TextGray] (-4.5,0) -- (5.7,0) node[right] {$x$};
+      \node[above] at (0.5,1.75) {iterazione \t};
+      \node[below] at (0.5,-0.05) {$V(G, D^*_G) = \v$};
+    \end{scope}
+  }
+  % legenda
+  \fill[ObsColor!25] (1.0,-1.05) rectangle ++(0.5,0.22);
+  \draw[ObsColor, thick] (1.0,-0.83) -- ++(0.5,0);
+  \node[right] at (1.55,-0.94) {$p_{data}$};
+  \draw[Accent, thick] (3.6,-0.94) -- ++(0.5,0);
+  \node[right] at (4.15,-0.94) {$p_G$};
+  \draw[FigColor, thick, densely dashed] (6.0,-0.94) -- ++(0.5,0);
+  \node[right] at (6.55,-0.94) {discriminatore $D(x)$};
+  \draw[densely dotted, TextGray] (10.0,-0.94) -- ++(0.5,0);
+  \node[right] at (10.55,-0.94) {$D = \frac{1}{2}$};
+\end{tikzpicture}
+\end{widget}
+\caption{Il training di una GAN in una dimensione, con $p_{data} = \mathcal{N}(2, 0.6^2)$ e $p_G = \mathcal{N}(m, s^2)$, dopo 0, 10, 20 e 150 iterazioni. Ogni iterazione fa 30 passi sul discriminatore e uno sul generatore, con la loss non saturante. All'inizio il discriminatore separa quasi perfettamente le due distribuzioni. Alla fine $p_G$ coincide con $p_{data}$, e $D(x) = \frac{1}{2}$ ovunque. Sotto ogni pannello c'è il valore del gioco con il discriminatore ottimo, $V(G, D^*_G) = 2\,JSD(p_{data}, p_G) - \log 4$, che scende fino al minimo $-\log 4 \approx -1.39$.}
+\label{fig:gan1d}
+\end{figure}
+
+\subsection{DC-GAN e lo spazio latente}\label{sec:dcgan}
+Le prime GAN utilizzavano dei MLP, e il training era molto instabile su immagini complesse. Le \textbf{DC-GAN} (Deep Convolutional GAN) \cite{Radford2016} utilizzano invece delle reti convoluzionali, con alcune scelte architetturali che rendono il training più stabile:
+\begin{itemize}
+    \item niente pooling: il discriminatore riduce la dimensione spaziale con delle convoluzioni con stride, e il generatore la aumenta con delle convoluzioni trasposte\footnote{Una convoluzione trasposta fa il percorso inverso di una convoluzione con stride: invece di ridurre la dimensione spaziale la aumenta, ad esempio da $4 \times 4$ a $8 \times 8$ con stride 2. Per questo si chiama anche \emph{fractionally-strided convolution}.}.
+    \item batch normalization sia nel generatore che nel discriminatore.
+    \item niente layer fully connected profondi.
+    \item ReLU nel generatore, tranne nell'ultimo layer, che usa una tangente iperbolica, e Leaky ReLU nel discriminatore.
+\end{itemize}
+Il generatore parte da un vettore $z$ di 100 componenti, che un primo layer proietta in un volume di $4 \times 4 \times 1024$. Quattro convoluzioni trasposte con stride 2 raddoppiano poi la dimensione spaziale e riducono il numero di canali, fino a un'immagine RGB di $64 \times 64$ pixel (figura~\ref{fig:dcgan}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, >=Stealth]
+  % il codice z e i volumi del generatore: l'altezza è proporzionale al lato, la larghezza ai canali
+  \fill[ObsColor!45] (0,-1.1) rectangle (0.16,1.1);
+  \fill[Accent!70] (1.8,-0.3) rectangle (2.8,0.3);
+  \fill[Accent!55] (3.6,-0.5) rectangle (4.4,0.5);
+  \fill[Accent!40] (5.2,-0.75) rectangle (5.8,0.75);
+  \fill[Accent!25] (6.6,-1.0) rectangle (7.05,1.0);
+  \fill[Accent!12] (8.0,-1.3) rectangle (8.15,1.3);
+  \draw[->] (0.26,0) -- (1.7,0);
+  \foreach \a/\b in {2.85/3.5, 4.45/5.1, 5.85/6.5, 7.1/7.9} \draw[->] (\a,0) -- (\b,0);
+  \node[above] at (0.98,0.05) {proiezione};
+  \node[above, TextGray] at (5.5,1.4) {convoluzioni trasposte, stride 2};
+  \foreach \x/\t in {0.08/{$z$\\100}, 2.3/{$4 \times 4$\\$\times 1024$}, 4.0/{$8 \times 8$\\$\times 512$}, 5.5/{$16 \times 16$\\$\times 256$}, 6.83/{$32 \times 32$\\$\times 128$}, 8.08/{$64 \times 64$\\$\times 3$}}
+    \node[below, align=center] at (\x,-1.4) {\t};
+  \node[right] at (8.25,0) {$G(z)$};
+\end{tikzpicture}
+\caption{Il generatore di una DC-GAN \cite{Radford2016}. Il codice $z$, di 100 componenti, viene proiettato in un volume di $4 \times 4 \times 1024$. Quattro convoluzioni trasposte con stride 2 raddoppiano ogni volta la dimensione spaziale e riducono i canali, fino a un'immagine RGB di $64 \times 64$ pixel. L'altezza dei blocchi è proporzionale alla dimensione spaziale, la larghezza al numero di canali.}
+\label{fig:dcgan}
+\end{figure}
+
+Le DC-GAN hanno mostrato che lo spazio latente di una GAN ha una struttura. Prima di tutto, le immagini generate non sono copie del training set: confrontando un campione generato con l'immagine più vicina del training set, le due sono diverse. Inoltre:
+\begin{itemize}
+    \item \textbf{Interpolazione}: muovendosi in linea retta tra due codici $z_1$ e $z_2$, il generatore produce una transizione graduale tra le due immagini corrispondenti, ad esempio tra due camere da letto. Se il modello si limitasse a memorizzare le immagini del training set, le transizioni avrebbero dei salti.
+    \item \textbf{Aritmetica dei vettori}: si possono fare delle operazioni sui codici. Prendiamo la media dei codici di alcune immagini di donne sorridenti, sottraiamo quella di donne con un'espressione neutra e sommiamo quella di uomini con un'espressione neutra. Il codice risultante genera un uomo sorridente. Allo stesso modo, uomo con gli occhiali, meno uomo senza occhiali, più donna senza occhiali, dà una donna con gli occhiali.
+\end{itemize}
+
+\subsection{GAN condizionate}\label{sec:cgan}
+Come per il VAE, possiamo condizionare una GAN su un'etichetta $y$, per imparare $p(x \mid y)$ invece di $p(x)$. L'etichetta entra sia nel generatore, che diventa $G(z, y)$, sia nel discriminatore, che riceve la coppia $(x, y)$ \cite{Mirza2014}. Il discriminatore deve quindi stabilire se $x$ è un'immagine vera e anche se è coerente con l'etichetta $y$.
+
+Negli ultimi anni sono apparse moltissime varianti delle GAN. Tra le più note:
+\begin{itemize}
+    \item \textbf{Loss migliori}: la Wasserstein GAN \cite{Arjovsky2017} sostituisce la divergenza di Jensen-Shannon con una distanza tra distribuzioni più facile da ottimizzare, migliorata poi con una penalità sul gradiente del discriminatore (WGAN-GP) \cite{Gulrajani2017}.
+    \item \textbf{Risoluzione più alta}: le Progressive GAN \cite{Karras2018} aumentano la risoluzione durante il training, fino a volti di $1024 \times 1024$ pixel. StyleGAN \cite{Karras2019, Karras2020} modifica l'architettura del generatore per controllare lo stile dell'immagine generata.
+    \item \textbf{GAN condizionate su ImageNet}: la spectral normalization \cite{Miyato2018}, la self-attention \cite{Zhang2019} e BigGAN \cite{Brock2019}, che genera immagini di $512 \times 512$ pixel delle classi di ImageNet.
+    \item \textbf{Condizionamento su più di un'etichetta}: il condizionamento può essere una frase (text-to-image, ad esempio con StackGAN \cite{Zhang2017}), una mappa di segmentazione da trasformare in un'immagine realistica (SPADE \cite{Park2019}), oppure un'altra immagine: si parla allora di \emph{image-to-image translation}. Ad esempio, SRGAN \cite{Ledig2017} passa da bassa ad alta risoluzione, e pix2pix \cite{Isola2017} da bianco e nero a colori o da contorni a foto. CycleGAN \cite{Zhu2017} fa lo stesso anche senza coppie di immagini corrispondenti, ad esempio da cavallo a zebra.
+    \item \textbf{Modelli ibridi}: DALL-E \cite{Ramesh2021} genera immagini a partire da un testo, con una variante discreta del VAE (VQ-VAE) e un modello autoregressivo che predice la sequenza dei codici latenti. VQ-GAN \cite{Esser2021} segue un'idea simile, e addestra l'autoencoder anche con un discriminatore.
+\end{itemize}
+
+\section{Confronto tra i modelli generativi}\label{sec:confronto-generativi}
+I tre tipi di modelli generativi visti nel capitolo trattano la densità $p(x)$ in tre modi diversi (tabella~\ref{tab:confronto-generativi}). I modelli autoregressivi la calcolano esattamente, ma generano un pixel alla volta, quindi sono lenti. I VAE introducono una variabile latente e ne massimizzano un lower bound: lo spazio latente permette di interpolare e di modificare i dati, ma le immagini generate sono sfocate. Le GAN rinunciano a definire $p(x)$: sono difficili da addestrare e da valutare, ma producono i campioni più realistici.
+
+\begin{table}[htbp]
+\centering
+\begin{tabular}{@{}llll@{}}
+\toprule
+ & Autoregressivi & VAE & GAN \\
+\midrule
+Densità $p(x)$ & esplicita, esatta & esplicita, approssimata & implicita \\
+Training & likelihood & lower bound (ELBO) & gioco minimax \\
+Pregi & likelihood esatta & spazio latente & campioni realistici \\
+Limiti & generazione lenta & campioni sfocati & training instabile \\
+\bottomrule
+\end{tabular}
+\caption{I tre tipi di modelli generativi visti nel capitolo.}
+\label{tab:confronto-generativi}
+\end{table}
+
 \section*{Riferimenti}
 Il materiale visto in questo capitolo comprende:
 \begin{itemize}
-    \item Materiale visto a lezione (5 Novembre 2026)
-    \item Slide del corso \emph{Generative Models: Autoregressive Models} (credit Justin Johnson), le slide sugli autoencoder e le note scritte a mano del corso.
-    \item Appunti di Daniele Materia, capitolo 6 fino agli autoencoder regolarizzati: \url{https://danielemateria.github.io}.
+    \item Materiale visto a lezione (5 e 10 novembre 2026).
+    \item Slide del corso \emph{Generative Models: Autoregressive Models}, \emph{Variational Autoencoders} e \emph{Generative Adversarial Networks} (credit Justin Johnson), le slide sugli autoencoder e le note scritte a mano del corso, anche su VAE e GAN.
+    \item Appunti di Daniele Materia, capitolo 6, fino alle GAN: \url{https://danielemateria.github.io}.
+    \item Capitolo 17, \emph{Variational autoencoders}, e appendice C (valore atteso, distribuzione normale e KL divergence) del libro \citetitle{Prince2023} \cite{Prince2023}.
+    \item Le sezioni 1 e 2 del \citetitle{Doersch2016} \cite{Doersch2016}, per l'intuizione sulle variabili latenti e sul reparameterization trick.
+    \item Le sezioni dalla 1.7 alla 2.7 di \citetitle{Kingma2019} \cite{Kingma2019}, per l'ELBO e l'inferenza ammortizzata.
+    \item I paper originali di VAE, GAN e DC-GAN: \citetitle{Kingma2014} \cite{Kingma2014}, \citetitle{Goodfellow2014} \cite{Goodfellow2014} e \citetitle{Radford2016} \cite{Radford2016}.
     \item Capitolo \emph{Generative classifiers: QDA, LDA and naive Bayes} di \cite{Furnari-FAD}, per la regola di Bayes nei classificatori generativi.
     \item I paper originali di PixelRNN e PixelCNN: \citetitle{vandenOord2016-PixelRNN} \cite{vandenOord2016-PixelRNN} e \citetitle{vandenOord2016-PixelCNN} \cite{vandenOord2016-PixelCNN}.
     \item Capitolo 14, \emph{Autoencoders}, del libro \citetitle{Goodfellow-et-al-2016} \cite{Goodfellow-et-al-2016}, per il rischio di capacità eccessiva negli autoencoder undercomplete.
-    \item Il dataset \emph{digits} di scikit-learn per il widget dell'autoencoder lineare: \url{https://scikit-learn.org/stable/datasets/toy_dataset.html}.
+    \item Il dataset \emph{digits} di scikit-learn per i widget dell'autoencoder lineare e dello spazio latente: \url{https://scikit-learn.org/stable/datasets/toy_dataset.html}.
 \end{itemize}

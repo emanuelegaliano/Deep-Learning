@@ -1,0 +1,20 @@
+/* densità dei dati e del generatore, discriminatore tratteggiato (gli stessi colori della figura del PDF) */
+.w-gan1d .axis { stroke: var(--ink-soft); stroke-width: 1; }
+.w-gan1d .tick { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 11px; text-anchor: middle; }
+.w-gan1d .tick.d { text-anchor: start; dominant-baseline: central; }
+.w-gan1d .axname { fill: var(--ink-soft); font-family: var(--font-serif); font-style: italic; font-size: 14px; dominant-baseline: central; }
+.w-gan1d .half { stroke: var(--ink-soft); stroke-width: 1; stroke-dasharray: 2 4; }
+.w-gan1d .pdata { fill: color-mix(in oklab, var(--obs) 22%, transparent); stroke: none; }
+.w-gan1d .pdata-line { fill: none; stroke: var(--obs); stroke-width: 2; }
+.w-gan1d .pg { fill: color-mix(in oklab, var(--accent-soft) 14%, transparent); stroke: none; }
+.w-gan1d .pg-line { fill: none; stroke: var(--accent); stroke-width: 2.4; }
+.w-gan1d .disc { fill: none; stroke: var(--fig); stroke-width: 2.2; stroke-dasharray: 7 4; }
+.w-gan1d .legend { fill: var(--ink); font-family: var(--font-sans); font-size: 12px; dominant-baseline: central; }
+
+/* valore del gioco lungo le iterazioni */
+.w-gan1d .vplot { margin-top: 0.3rem; }
+.w-gan1d .v-all { fill: none; stroke: var(--rule); stroke-width: 1.5; }
+.w-gan1d .v-done { fill: none; stroke: var(--accent); stroke-width: 2.2; }
+.w-gan1d .v-dot { fill: var(--accent); }
+.w-gan1d .vlabel { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 12px; }
+.w-gan1d .sl { grid-template-columns: 9.5rem 1fr 2.6rem; }

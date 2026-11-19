@@ -1,0 +1,26 @@
+/* spazio latente: riquadro, assi, codici, prior e punto trascinabile */
+.w-lat svg:focus { outline: none; }
+.w-lat svg:focus-visible .frame { stroke: var(--accent); stroke-width: 2; }
+.w-lat .frame { fill: none; stroke: var(--rule); stroke-width: 1; }
+.w-lat .axis { stroke: var(--rule); stroke-width: 1; opacity: 0.7; }
+.w-lat .tick { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 10px; text-anchor: middle; }
+.w-lat .tick.ty { text-anchor: end; dominant-baseline: central; }
+.w-lat .axname { fill: var(--ink-soft); font-family: var(--font-serif); font-style: italic; font-size: 14px; text-anchor: middle; dominant-baseline: central; }
+.w-lat .pt { stroke: var(--surface); stroke-width: 0.5; }
+.w-lat .post { opacity: 0.13; }
+.w-lat .prior { fill: none; stroke: var(--ink); stroke-width: 1.4; stroke-dasharray: 5 4; }
+.w-lat .sample { stroke: var(--ink); stroke-width: 2; stroke-linecap: round; }
+.w-lat .marker { pointer-events: none; }
+.w-lat .marker circle { fill: color-mix(in oklab, var(--accent-soft) 25%, transparent); stroke: var(--accent); stroke-width: 2; }
+.w-lat .marker .dot { fill: var(--accent); stroke: none; }
+.w-lat .hit { fill: transparent; cursor: crosshair; touch-action: none; }
+
+/* la cifra decodificata e i campioni */
+.w-lat .head { fill: var(--ink-soft); font-family: var(--font-serif); font-style: italic; font-size: 14px; text-anchor: middle; }
+.w-lat .px { stroke: none; transition: fill calc(0.15s / var(--speed, 1)) ease; }
+.w-lat .px-frame { fill: none; stroke: var(--rule); stroke-width: 1; }
+.w-lat .legend { fill: var(--ink); font-family: var(--font-sans); font-size: 12px; dominant-baseline: central; }
+.w-lat .strip { margin-top: 0.3rem; }
+.w-lat .strip-head { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 12px; }
+.w-lat .thumb { cursor: pointer; }
+.w-lat .thumb:hover .px-frame { stroke: var(--accent); stroke-width: 2; }
