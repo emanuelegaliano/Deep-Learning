@@ -1,0 +1,759 @@
+\chapter{Sequential Modelling}\label{ch:sequential-modelling}
+Una sequenza è una collezione ordinata di osservazioni, in cui l'ordine fa parte dell'informazione. In questo capitolo vediamo i problemi in cui l'input, l'output o entrambi sono sequenze, e le \textbf{Recurrent Neural Network} (RNN), che li affrontano con uno stato aggiornato a ogni passo. Poi vediamo come si addestrano le RNN, con la Backpropagation Through Time, e perché l'addestramento è difficile su sequenze lunghe, a causa del vanishing e dell'exploding gradient. Infine vediamo le \textbf{LSTM}, che attenuano il problema con una memoria controllata da dei gate.
+
+\section{Che cosa rende speciale una sequenza}\label{sec:sequenze}
+Una sequenza di lunghezza $T$ si indica con:
+\[
+    x_{1:T} = (x_1, x_2, \dots, x_T)
+\]
+dove $x_t$ è l'osservazione al passo (o istante) $t$, ad esempio una parola di una frase o un frame di un video. L'ordine è essenziale: in generale $(x_1, x_2, x_3) \neq (x_3, x_2, x_1)$. Ad esempio:
+\begin{itemize}
+    \item in una frase, l'ordine delle parole cambia il significato: ``il cane morde l'uomo'' e ``l'uomo morde il cane'' hanno le stesse parole, ma descrivono due fatti diversi.
+    \item in un video, l'ordine dei frame distingue un'azione dalla sua inversa, ad esempio sedersi e alzarsi.
+    \item in una serie temporale, come le temperature giornaliere, il passato si può usare per stimare il futuro.
+\end{itemize}
+
+Le reti viste finora ricevono un vettore di dimensione fissa e gli applicano una composizione di trasformazioni:
+\[
+    y = f_L \circ f_{L-1} \circ \dots \circ f_1 (x)
+\]
+dove $f_l$ è la trasformazione del layer $l$. Questa formulazione non ha una memoria del passato, né un modo per gestire input di lunghezza variabile. Inoltre, non applica la stessa elaborazione a istanti diversi, e non rappresenta in modo esplicito l'ordine temporale.
+
+Si potrebbe pensare di concatenare tutta la sequenza in un unico vettore, $x = [x_1; x_2; \dots; x_T]$, e di darlo in input a un MLP. Ci sono due criticità. La prima riguarda la lunghezza: $T$ va fissata a priori, mentre due frasi hanno in generale un numero diverso di parole. La seconda riguarda i parametri. Ogni posizione ha i propri pesi, quindi quello che la rete impara per la posizione $t$ non viene condiviso con la posizione $t + 1$. Ad esempio, il significato della parola ``non'' andrebbe imparato separatamente in seconda, in terza e in decima posizione.
+
+Il problema del sequential modelling è quindi costruire un modello che elabori sequenze di lunghezza variabile, rispetti l'ordine e trasferisca l'informazione dal passato al presente.
+
+\section{Tassonomia dei problemi sequenziali}\label{sec:tassonomia-sequenze}
+I problemi sequenziali si distinguono in base a dove compaiono le sequenze: nell'input, nell'output o in entrambi (figura~\ref{fig:tassonomia-sequenze}).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, x=0.75cm, y=0.95cm,
+  >={Stealth[length=1.6mm, width=1.4mm]},
+  blk/.style={minimum width=3.2mm, minimum height=5.2mm, inner sep=0pt},
+  ing/.style={blk, draw=ObsColor, fill=ObsColor!20},
+  st/.style={blk, draw=Accent, fill=Accent!15},
+  usc/.style={blk, draw=FigColor, fill=FigColor!15},
+  su/.style={->, TextGray, line width=0.6pt, shorten <=0.6pt, shorten >=0.6pt},
+  av/.style={->, Accent, line width=0.6pt, shorten <=0.6pt, shorten >=0.6pt}]
+  % per ogni configurazione: inizio, numero di stati, passi con un input, passi con un output, nome, esempio
+  \foreach \x/\n/\ins/\outs/\nome/\es in {
+      0/1/{0}/{0}/{one-to-one}/{classificazione\\di immagini},
+      1.6/3/{0}/{0,1,2}/{one-to-many}/{image\\captioning},
+      5.2/3/{0,1,2}/{2}/{many-to-one}/{sentiment\\analysis},
+      8.8/6/{0,1,2}/{3,4,5}/{many-to-many}/{traduzione},
+      15.4/3/{0,1,2}/{0,1,2}/{many-to-many}/{classificazione\\dei frame}} {
+    \begin{scope}[shift={(\x,0)}]
+      \pgfmathtruncatemacro\last{\n-1}
+      \fill[black!4, rounded corners=4pt] (-0.55,-0.45) rectangle (\last+0.55,2.45);
+      \foreach \i in {0,...,\last} \node[st] (s\i) at (\i,1) {};
+      \foreach \i in \ins { \node[ing] (in\i) at (\i,0) {}; \draw[su] (in\i) -- (s\i); }
+      \foreach \i in \outs { \node[usc] (out\i) at (\i,2) {}; \draw[su] (s\i) -- (out\i); }
+      \ifnum\last>0
+        \foreach \i in {1,...,\last} \draw[av] (s\the\numexpr\i-1\relax) -- (s\i);
+      \fi
+      \node[anchor=north] at ({\last/2},-0.6) {\textbf{\nome}};
+      \node[anchor=north, align=center, text=TextGray] at ({\last/2},-1.0) {\es};
+    \end{scope}
+  }
+  % legenda
+  \node[ing] at (5.9,-2.35) {}; \node[right] at (6.1,-2.35) {input};
+  \node[st] at (8.1,-2.35) {}; \node[right] at (8.3,-2.35) {stato};
+  \node[usc] at (10.3,-2.35) {}; \node[right] at (10.5,-2.35) {output};
+\end{tikzpicture}
+\caption{Le configurazioni dei problemi sequenziali. Ogni colonna è un passo: in basso gli input, al centro lo stato, in alto gli output. Nel many-to-many senza allineamento (la traduzione) la rete legge prima tutta la frase e poi genera l'output, mentre in quello con allineamento produce un output per ogni input.}
+\label{fig:tassonomia-sequenze}
+\end{figure}
+
+\begin{description}
+    \item[One-to-one] Un input produce un output, $x \to y$. È la classificazione (o la regressione) vista finora, ad esempio da un'immagine alla sua classe. Non si tratta di sequential modelling, ma fa da riferimento per le altre configurazioni.
+    \item[One-to-many] Un input produce una sequenza, $x \to (y_1, \dots, y_T)$. Un esempio è l'\textbf{image captioning}: da un'immagine si genera una frase che la descrive, ad esempio ``un cane marrone felice''. La scelta della parola $y_t$ dipende dall'immagine, ma anche dalle parole già generate, quindi le parole non si possono predire in modo indipendente. La probabilità della frase si scompone con la chain rule:
+    \[
+        p(y_{1:T} \mid x) = \prod_{t=1}^{T} p(y_t \mid y_{1:t-1}, x)
+    \]
+    come nei modelli autoregressivi della sezione~\ref{sec:autoregressivi}. Un token speciale, \texttt{<EOS>} (end of sequence), segnala la fine della frase: il modello non deve quindi conoscere a priori la lunghezza dell'output.
+    \item[Many-to-one] Una sequenza produce un solo output, $(x_1, \dots, x_T) \to y$. Ad esempio, la \textbf{sentiment analysis} classifica una frase come positiva o negativa, e la video classification assegna un'azione (corsa, salto, ballo) a un intero video. Il modello deve riassumere la sequenza in una rappresentazione compatta $h_T$, e da questa ricavare l'output: $x_{1:T} \to h_T \to y$.
+    \item[Many-to-many] Una sequenza produce una sequenza, $(x_1, \dots, x_T) \to (y_1, \dots, y_{T'})$. Se $T = T'$ e l'output $y_t$ corrisponde all'input $x_t$, si parla di many-to-many \textbf{con allineamento}: ad esempio, la classificazione di ogni frame di un video, o il part-of-speech tagging, che assegna a ogni parola la sua categoria grammaticale. Nella traduzione, invece, la frase tradotta ha in generale una lunghezza diversa, e la parola in posizione $t$ non corrisponde alla parola in posizione $t$ dell'originale: si parla di many-to-many \textbf{senza allineamento}. In questo caso conviene separare la lettura dell'input dalla generazione dell'output, come vedremo nella sezione~\ref{sec:seq2seq}.
+\end{description}
+
+\section{Recurrent Neural Network}\label{sec:rnn}
+L'idea delle \textbf{Recurrent Neural Network} (RNN) è mantenere uno \textbf{stato interno} $h_t$, detto \textbf{hidden state}, che viene aggiornato a ogni passo della sequenza:
+\[
+    h_t = f_\theta(h_{t-1}, x_t)
+\]
+dove $x_t$ è l'input corrente, $h_{t-1}$ è lo stato al passo precedente, che rappresenta la storia fino a quel punto, e $f_\theta$ è una funzione con parametri $\theta$. I parametri sono gli stessi a ogni passo: la RNN applica la stessa funzione a tutta la sequenza, un elemento alla volta.
+
+Applicando la ricorrenza più volte, lo stato diventa una funzione di tutta la storia:
+\[
+    h_t = F_t(x_1, \dots, x_t, h_0)
+\]
+dove $h_0$ è lo stato iniziale. Lo stato, però, non contiene una copia degli input precedenti: ha una dimensione fissa, mentre la storia cresce a ogni passo. È più corretto vederlo come una rappresentazione compressa del passato, che dipende dal task. Se il task è classificare un'azione, la rete cercherà di conservare le informazioni utili a riconoscere la classe. Se è prevedere il prossimo elemento, conserverà quello che aiuta la previsione. In altre parole, la memoria di una RNN non è progettata a mano: si impara attraverso la loss.
+
+\subsection{Vanilla RNN}\label{sec:vanilla-rnn}
+Nella forma più semplice, detta \textbf{Vanilla RNN} o \textbf{Elman RNN} \cite{Elman1990}, l'aggiornamento dello stato è:
+\[
+    h_t = \tanh(W_{xh} x_t + W_{hh} h_{t-1} + b_h)
+\]
+dove $W_{xh}$ porta l'input nello spazio dello stato, $W_{hh}$ porta lo stato precedente in quello nuovo, e $b_h$ è il bias. Il pedice dei pesi si legge quindi ``da dove a dove'': $W_{xh}$ va da $x$ a $h$. L'output al passo $t$ si calcola dallo stato con un layer lineare:
+\[
+    o_t = W_{hy} h_t + b_y
+\]
+e, per una classificazione multiclasse, con una softmax:
+\[
+    \hat{y}_t = \mathrm{softmax}(o_t)
+\]
+Le dimensioni sono:
+\[
+    x_t \in \mathbb{R}^{d_x}, \quad h_t \in \mathbb{R}^{d_h}, \quad o_t \in \mathbb{R}^{d_y}, \qquad
+    W_{xh} \in \mathbb{R}^{d_h \times d_x}, \quad W_{hh} \in \mathbb{R}^{d_h \times d_h}, \quad W_{hy} \in \mathbb{R}^{d_y \times d_h}
+\]
+dove $d_x$ è la dimensione dell'input, $d_h$ quella dello stato e $d_y$ il numero di classi. Lo stato iniziale $h_0$ si può inizializzare a zero, imparare come un parametro, oppure ricevere da un'altra rete, come vedremo per l'encoder-decoder.
+
+\paragraph{Perché usare gli stessi pesi.} La condivisione dei pesi tra i passi (parameter sharing) fa sì che la rete applichi la stessa regola indipendentemente dalla posizione. Se un certo pattern è informativo al passo 5, lo stesso pattern può essere riconosciuto anche al passo 50. È la stessa idea delle CNN, in cui lo stesso kernel scorre su tutte le posizioni dell'immagine (capitolo~\ref{ch:cnn}), applicata al tempo invece che allo spazio.
+
+Ne consegue che il numero dei parametri non dipende dalla lunghezza $T$. Ad esempio, con parole rappresentate da vettori di $d_x = 300$ componenti, uno stato di $d_h = 128$ componenti e $d_y = 5$ classi, la RNN ha:
+\[
+    \underbrace{128 \cdot 300}_{W_{xh}} + \underbrace{128 \cdot 128}_{W_{hh}} + \underbrace{128}_{b_h} + \underbrace{5 \cdot 128}_{W_{hy}} + \underbrace{5}_{b_y} = 55\,557
+\]
+parametri, sia per una frase di 10 parole che per una di 1000. Il costo computazionale, invece, cresce con $T$, perché la funzione va applicata a ogni passo. Almeno in teoria, quindi, una RNN può elaborare sequenze più lunghe di quelle viste in training. Questo non garantisce però che generalizzi bene su sequenze molto più lunghe, come vedremo nella sezione~\ref{sec:vanishing}.
+
+\subsection{Grafo computazionale e unrolling}\label{sec:unrolling}
+La RNN si rappresenta in modo compatto con un ciclo: lo stato esce dalla funzione $f_\theta$ e rientra al passo successivo. Per calcolare il gradiente con la backpropagation, però, serve un grafo senza cicli. Il ciclo viene quindi \textbf{srotolato nel tempo} (unrolling). Con tre passi:
+\[
+    h_1 = f_\theta(h_0, x_1), \qquad h_2 = f_\theta(h_1, x_2), \qquad h_3 = f_\theta(h_2, x_3)
+\]
+e, sostituendo:
+\[
+    h_3 = f_\theta\big(f_\theta(f_\theta(h_0, x_1), x_2), x_3\big)
+\]
+Il grafo srotolato (figura~\ref{fig:rnn-unroll}) mostra due aspetti. Il primo: la profondità del grafo cresce con $T$, perché ogni passo aggiunge un'applicazione di $f_\theta$. Il secondo: le copie di $f_\theta$ non hanno parametri indipendenti, ma usano tutte gli stessi pesi $\theta$. Una RNN si può quindi vedere come una rete profonda nel tempo, con i pesi legati tra i layer (weight tying). Addestrare una RNN su una sequenza lunga significa propagare il gradiente attraverso molte trasformazioni successive, e questo, come vedremo, è il suo problema principale.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, x=0.9cm, y=0.9cm,
+  >={Stealth[length=1.5mm, width=1.3mm]},
+  nodo/.style={rounded corners=1.5pt, minimum width=5mm, minimum height=4.6mm, inner sep=0pt},
+  st/.style={nodo, draw=Accent, fill=Accent!15},
+  fn/.style={nodo, draw=TextGray, fill=black!7},
+  ing/.style={nodo, draw=ObsColor, fill=ObsColor!20},
+  usc/.style={nodo, draw=FigColor, fill=FigColor!15},
+  tok/.style={nodo, draw=TextGray, fill=white, font=\tiny\ttfamily},
+  fr/.style={->, TextGray, line width=0.55pt, shorten <=0.5pt, shorten >=0.5pt},
+  av/.style={->, Accent, line width=0.55pt, shorten <=0.5pt, shorten >=0.5pt},
+  fb/.style={->, FigColor, densely dashed, line width=0.55pt, shorten <=1pt, shorten >=1pt},
+  par/.style={->, TextGray!80, densely dotted}]
+  % (a) many-to-many, con i parametri theta condivisi da tutte le copie di f
+  \begin{scope}
+    \node at (3,2.85) {\textbf{many-to-many}};
+    \node[st] (h0) at (0,1) {$h_0$};
+    \foreach \t in {1,2,3} {
+      \node[fn] (f\t) at (2*\t-1,1) {$f_\theta$};
+      \node[st] (h\t) at (2*\t,1) {$h_\t$};
+      \node[ing] (x\t) at (2*\t-1,0) {$x_\t$};
+      \node[usc] (y\t) at (2*\t,2) {$\hat{y}_\t$};
+      \draw[fr] (x\t) -- (f\t); \draw[av] (f\t) -- (h\t); \draw[fr] (h\t) -- (y\t);
+    }
+    \draw[av] (h0) -- (f1); \draw[av] (h1) -- (f2); \draw[av] (h2) -- (f3);
+    \node[TextGray] (th) at (-0.2,-0.8) {$\theta$};
+    \foreach \t in {1,2,3} \draw[par] (th) .. controls (2*\t-2.1,-0.85) and (2*\t-1.75,0.1) .. ([xshift=0.8mm]f\t.south west);
+  \end{scope}
+  % (b) many-to-one
+  \begin{scope}[shift={(7.6,0)}]
+    \node at (3,2.85) {\textbf{many-to-one}};
+    \node[st] (h0) at (0,1) {$h_0$};
+    \foreach \t in {1,2,3} {
+      \node[fn] (f\t) at (2*\t-1,1) {$f_\theta$};
+      \node[st] (h\t) at (2*\t,1) {$h_\t$};
+      \node[ing] (x\t) at (2*\t-1,0) {$x_\t$};
+      \draw[fr] (x\t) -- (f\t); \draw[av] (f\t) -- (h\t);
+    }
+    \draw[av] (h0) -- (f1); \draw[av] (h1) -- (f2); \draw[av] (h2) -- (f3);
+    \node[usc] (y) at (6,2) {$\hat{y}$};
+    \draw[fr] (h3) -- (y);
+  \end{scope}
+  % (c) one-to-many: dal secondo passo l'input è l'output del passo precedente
+  \begin{scope}[shift={(0,-4.1)}]
+    \node at (3,2.85) {\textbf{one-to-many}};
+    \node[st] (h0) at (0,1) {$h_0$};
+    \foreach \t in {1,2,3} {
+      \node[fn] (f\t) at (2*\t-1,1) {$f_\theta$};
+      \node[st] (h\t) at (2*\t,1) {$h_\t$};
+      \node[usc] (y\t) at (2*\t,2) {$\hat{y}_\t$};
+      \draw[av] (f\t) -- (h\t); \draw[fr] (h\t) -- (y\t);
+    }
+    \node[ing] (x1) at (1,0) {$x$};
+    \node[usc] (x2) at (3,0) {$\hat{y}_1$};
+    \node[usc] (x3) at (5,0) {$\hat{y}_2$};
+    \foreach \t in {1,2,3} \draw[fr] (x\t) -- (f\t);
+    \draw[av] (h0) -- (f1); \draw[av] (h1) -- (f2); \draw[av] (h2) -- (f3);
+    \draw[fb] (y1.south east) to[out=-60, in=120] (x2.north west);
+    \draw[fb] (y2.south east) to[out=-60, in=120] (x3.north west);
+  \end{scope}
+  % (d) sequence to sequence: encoder con theta_e, decoder con theta_d
+  \begin{scope}[shift={(7.6,-4.1)}]
+    \node at (4,2.85) {\textbf{sequence to sequence}};
+    \node[st] (h0) at (0,1) {$h^e_0$};
+    \foreach \t in {1,2} {
+      \node[fn] (f\t) at (2*\t-1,1) {$f_{\theta_e}$};
+      \node[st] (h\t) at (2*\t,1) {$h^e_\t$};
+      \node[ing] (x\t) at (2*\t-1,0) {$x_\t$};
+      \draw[fr] (x\t) -- (f\t); \draw[av] (f\t) -- (h\t);
+    }
+    \draw[av] (h0) -- (f1); \draw[av] (h1) -- (f2);
+    \node[Accent] at (4,1.75) {$c$};
+    \foreach \s in {1,2} {
+      \node[fn] (g\s) at (2*\s+3,1) {$f_{\theta_d}$};
+      \node[st] (d\s) at (2*\s+4,1) {$h^d_\s$};
+      \node[usc] (z\s) at (2*\s+4,2) {$\hat{y}_\s$};
+      \draw[av] (g\s) -- (d\s); \draw[fr] (d\s) -- (z\s);
+    }
+    \node[tok] (b1) at (5,0) {<BOS>};
+    \node[usc] (b2) at (7,0) {$\hat{y}_1$};
+    \draw[fr] (b1) -- (g1); \draw[fr] (b2) -- (g2);
+    \draw[av] (h2) -- (g1); \draw[av] (d1) -- (g2);
+    \draw[fb] (z1.south east) to[out=-60, in=120] (b2.north west);
+  \end{scope}
+\end{tikzpicture}
+\caption{Il grafo della RNN srotolato nel tempo, nelle quattro configurazioni. Ogni riquadro $f_\theta$ è una copia della stessa funzione, con gli stessi parametri $\theta$ (le frecce puntinate nel many-to-many). Nel one-to-many l'input dei passi successivi al primo è l'output del passo precedente (le frecce tratteggiate). Nel sequence to sequence l'encoder, con parametri $\theta_e$, riassume l'input nel suo ultimo stato $c$, da cui parte il decoder, con parametri $\theta_d$.}
+\label{fig:rnn-unroll}
+\end{figure}
+
+Lo stesso grafo, con gli input e gli output disposti in modo diverso, realizza tutte le configurazioni della tassonomia. Le vediamo una alla volta.
+
+\section{Many-to-many}\label{sec:many-to-many}
+Nel caso many-to-many con allineamento, a ogni passo la RNN aggiorna lo stato e produce un output:
+\[
+    h_t = f_\theta(h_{t-1}, x_t), \qquad \hat{y}_t = g_\phi(h_t)
+\]
+dove $g_\phi$ è lo strato di output, con parametri $\phi$ (nella vanilla RNN, $g_\phi(h_t) = \mathrm{softmax}(W_{hy} h_t + b_y)$). Se abbiamo una classe target $y_t$ per ogni passo, possiamo misurare l'errore di ogni passo con la cross-entropy:
+\[
+    \mathcal{L}_t = -\sum_{c=1}^{C} y_{t,c} \log \hat{y}_{t,c}
+\]
+dove $C$ è il numero di classi, $y_{t,c}$ vale 1 se la classe corretta al passo $t$ è $c$ (e 0 altrimenti), e $\hat{y}_{t,c}$ è la probabilità che la rete assegna alla classe $c$. La loss della sequenza è la somma, o la media, delle loss dei singoli passi:
+\[
+    \mathcal{L} = \sum_{t=1}^{T} \mathcal{L}_t \qquad \text{oppure} \qquad \mathcal{L} = \frac{1}{T} \sum_{t=1}^{T} \mathcal{L}_t
+\]
+La scelta non cambia la posizione dell'ottimo, ma cambia la scala dei gradienti. Con la somma, ad esempio, una sequenza di 100 passi pesa dieci volte una di 10 passi, e questo interagisce con il learning rate e con la dimensione del batch.
+
+\subsection{Padding e maschera}\label{sec:maschera}
+Durante il training le sequenze si raggruppano in mini-batch, e in un mini-batch possono avere lunghezze diverse. Pensiamo al part-of-speech tagging di due frasi: ``la pappa è buona'', di 4 parole, e ``oggi è mercoledì'', di 3. Per metterle nello stesso tensore, la frase più corta viene allungata con un token artificiale, detto di \textbf{padding} (figura~\ref{fig:maschera}).
+
+Il padding, però, non deve contribuire alla loss, altrimenti la rete imparerebbe a predire una categoria grammaticale anche per un token che non esiste. Si introduce quindi una \textbf{maschera}:
+\[
+    m^{(n)}_t = \begin{cases} 1 & \text{se il passo } t \text{ della sequenza } n \text{ è valido} \\ 0 & \text{se è padding} \end{cases}
+\]
+e la loss del mini-batch diventa:
+\[
+    \mathcal{L} = \frac{\sum_{n,t} m^{(n)}_t \mathcal{L}^{(n)}_t}{\sum_{n,t} m^{(n)}_t}
+\]
+dove $\mathcal{L}^{(n)}_t$ è la loss della sequenza $n$ al passo $t$. Il numeratore somma solo le loss dei passi validi, e il denominatore conta i passi validi. Nell'esempio, la loss è la media delle 7 loss delle parole vere, e il padding viene ignorato.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, x=1.55cm, y=1cm,
+  tok/.style={draw=ObsColor, fill=ObsColor!15, minimum width=14mm, minimum height=5.2mm, inner sep=1pt},
+  pad/.style={draw=TextGray, fill=black!8, minimum width=14mm, minimum height=5.2mm, inner sep=1pt},
+  msk/.style={draw=TextGray, minimum size=5.2mm, inner sep=0pt}]
+  \foreach \t in {1,...,4} \node[TextGray] at (\t,0.62) {$t = \t$};
+  \node[anchor=east] at (0.4,0) {$n = 1$};
+  \node[anchor=east] at (0.4,-1.1) {$n = 2$};
+  \foreach \w/\tag [count=\t] in {la/DET, pappa/NOUN, è/VERB, buona/ADJ} {
+    \node[tok] at (\t,0) {\w};
+    \node[TextGray, font=\tiny] at (\t,-0.43) {\tag};
+  }
+  \foreach \w/\tag [count=\t] in {oggi/ADV, è/VERB, mercoledì/NOUN} {
+    \node[tok] at (\t,-1.1) {\w};
+    \node[TextGray, font=\tiny] at (\t,-1.53) {\tag};
+  }
+  \node[pad] at (4,-1.1) {\texttt{<pad>}};
+  % la maschera, con lo stesso numero di righe e di colonne
+  \begin{scope}[shift={(4.85,0)}, x=0.6cm]
+    \node at (2.5,0.62) {$m^{(n)}_t$};
+    \foreach \m [count=\t] in {1,1,1,1} \node[msk, fill=Accent!12] at (\t,0) {$\m$};
+    \foreach \m [count=\t] in {1,1,1} \node[msk, fill=Accent!12] at (\t,-1.1) {$\m$};
+    \node[msk, fill=black!8] at (4,-1.1) {$0$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Un mini-batch con due frasi per il part-of-speech tagging: sotto ogni parola c'è la categoria grammaticale da predire. La seconda frase è più corta, quindi viene allungata con un token di padding. La maschera, a destra, vale 1 sui passi validi e 0 sul padding, che quindi non contribuisce alla loss: la loss del mini-batch è la media delle 7 loss dei passi validi.}
+\label{fig:maschera}
+\end{figure}
+
+\section{Many-to-one}\label{sec:many-to-one}
+Nel caso many-to-one la RNN elabora tutta la sequenza, ma produce l'output solo alla fine, a partire dall'ultimo stato:
+\[
+    \hat{y} = g_\phi(h_T) = \mathrm{softmax}(W_{hy} h_T + b_y)
+\]
+Questa formulazione assume che $h_T$ contenga tutto quello che serve per il task, ovvero:
+\[
+    p(y \mid x_{1:T}) \approx p(y \mid h_T)
+\]
+Lo stato finale fa quindi da \textbf{collo di bottiglia}: se $T$ è grande, deve conservare quello che è importante e dimenticare il resto.
+
+Consideriamo la sentiment analysis della frase ``il film sembrava promettente, ma dopo un'ora è diventato deludente''. Per classificarla come negativa, la rete deve rappresentare l'impressione iniziale positiva, riconoscere la congiunzione avversativa ``ma'', dare più peso alla parte che segue e conservare ``deludente'' fino alla fine. In altre parole, non deve ricordare tutte le parole allo stesso modo: deve imparare una \textbf{memoria selettiva}. La vanilla RNN, però, non ha meccanismi espliciti per decidere cosa ricordare e cosa dimenticare. Le LSTM della sezione~\ref{sec:lstm} nascono proprio per questo.
+
+\paragraph{Il grafo computazionale nel caso many-to-one.} La loss dipende solo da $\hat{y}$, ma $\hat{y}$ dipende da tutti gli input attraverso la catena degli stati (figura~\ref{fig:rnn-unroll}). Il gradiente, quindi, deve attraversare all'indietro tutti i $T$ passi del grafo srotolato per arrivare ai primi input. Con una frase di 100 parole è come fare backpropagation su una rete di 100 layer, tutti con gli stessi pesi. Nella sezione~\ref{sec:vanishing} vedremo che il gradiente che arriva ai primi passi tende a sparire.
+
+Una variante è calcolare l'output a partire da tutti gli stati, ad esempio dalla loro media, invece che solo da $h_T$: in questo modo ogni stato ha un percorso diretto verso la loss.
+
+\section{One-to-many}\label{sec:one-to-many}
+Nel caso one-to-many un solo input condiziona la generazione di tutta la sequenza:
+\[
+    x \to h_0 \to (\hat{y}_1, \dots, \hat{y}_T)
+\]
+L'input $x$ (ad esempio, le feature di un'immagine estratte da una CNN) può entrare nella RNN in tre modi: come input del solo primo passo, come stato iniziale $h_0$, oppure concatenato all'input di ogni passo.
+
+La generazione è autoregressiva, come nella chain rule vista per la tassonomia: ogni parola dipende dall'input e dalle parole precedenti. In pratica, l'input di ogni passo è la parola generata al passo precedente:
+\[
+    h_t = f_\theta\big(h_{t-1}, E(y_{t-1})\big)
+\]
+dove $E(y_{t-1})$ è l'\textbf{embedding} del token precedente, ovvero un vettore che lo rappresenta (ad esempio, una riga di una matrice di pesi imparata insieme alla rete)\footnote{Al primo passo non esiste un token precedente, e si utilizza un token speciale di inizio, ad esempio \texttt{<BOS>} (beginning of sequence).}. La generazione si ferma quando la rete produce il token \texttt{<EOS>}.
+
+\paragraph{Teacher forcing.} Durante il training la frase corretta è nota. Come input del passo $t$ si può quindi usare il token corretto $y^\star_{t-1}$, invece di quello generato dalla rete:
+\[
+    h_t = f_\theta\big(h_{t-1}, E(y^\star_{t-1})\big)
+\]
+Questa tecnica si chiama \textbf{teacher forcing} \cite{Goodfellow-et-al-2016}, e rende il training più semplice: ogni passo riceve la storia corretta, anche se la rete ha sbagliato i passi precedenti. In inferenza, invece, la frase corretta non c'è, e la rete riceve le proprie predizioni $\hat{y}_{t-1}$. Ne consegue una discrepanza: in training la rete vede sempre storie corrette, in inferenza può vedere i propri errori. Un errore iniziale può portarla in una situazione mai vista in training, e gli errori si accumulano. Questo fenomeno si chiama \textbf{exposure bias}.
+
+\section{Sequence to sequence}\label{sec:seq2seq}
+Torniamo alla traduzione, ad esempio dall'italiano all'inglese: ``il gatto dorme'' diventa ``the cat is sleeping''. Le due frasi hanno lunghezze diverse, e una frase va letta per intero prima di poterla tradurre. L'architettura \textbf{sequence to sequence} (seq2seq) \cite{Sutskever2014} combina le due configurazioni precedenti: un many-to-one, l'\textbf{encoder}, legge la frase e la riassume in un vettore, e un one-to-many, il \textbf{decoder}, genera la traduzione a partire da questo vettore (figura~\ref{fig:rnn-unroll}).
+
+L'encoder è una RNN che elabora l'input:
+\[
+    h^e_t = f_{\theta_e}(h^e_{t-1}, x_t)
+\]
+e, alla fine della frase, produce il \textbf{vettore di contesto}:
+\[
+    c = h^e_T
+\]
+ovvero il suo ultimo stato. Il decoder è una seconda RNN, con i propri parametri, condizionata da $c$:
+\[
+    h^d_0 = q(c), \qquad h^d_s = f_{\theta_d}\big(h^d_{s-1}, E(y_{s-1})\big), \qquad p(y_s \mid y_{<s}, x_{1:T}) = \mathrm{softmax}(W_{hy} h^d_s + b_y)
+\]
+dove $q$ trasforma il contesto nello stato iniziale del decoder (nel caso più semplice, $q$ è l'identità), e l'indice $s$ scorre sulla frase di output, lunga $T'$. A differenza del many-to-many con allineamento, quindi, input e output possono avere lunghezze diverse.
+
+Il modello si addestra minimizzando la negative log-likelihood della traduzione corretta $y^\star_{1:T'}$, con il teacher forcing:
+\[
+    \mathcal{L} = -\sum_{s=1}^{T'} \log p(y^\star_s \mid y^\star_{<s}, x_{1:T})
+\]
+ovvero sommando gli errori del decoder su tutta la frase di output, nell'ordine in cui le parole vengono generate.
+
+\paragraph{Il collo di bottiglia del vettore di contesto.} Tutta la frase di input deve passare per un solo vettore, $c \in \mathbb{R}^{d_h}$. Se due frasi diverse finiscono in vettori troppo simili, il decoder non può recuperare l'informazione persa. Il problema peggiora con frasi lunghe, ricche di dettagli, o con un ordine delle parole molto diverso tra le due lingue. È un limite di rappresentazione, che resterebbe anche con un encoder addestrato perfettamente.
+
+Il passo successivo è l'\textbf{attention} \cite{Bahdanau2015}, che permette al decoder di accedere a tutti gli stati dell'encoder, $h^e_1, \dots, h^e_T$, invece che solo all'ultimo. Il Transformer \cite{Vaswani2017} conserva la struttura encoder-decoder, ma elimina la ricorrenza: utilizza solo l'attention, anche tra gli elementi della stessa sequenza (self-attention).
+
+\section{Backpropagation Through Time}\label{sec:bptt}
+Le RNN si addestrano con la backpropagation sul grafo srotolato. In questo caso si parla di \textbf{Backpropagation Through Time} (BPTT), e l'addestramento su una sequenza avviene in due fasi:
+\begin{enumerate}
+    \item \textbf{forward}: la rete elabora tutta la sequenza, e calcola gli stati $h_1, \dots, h_T$, le predizioni $\hat{y}_t$ e la loss. Ogni stato richiede quello del passo precedente, quindi i passi si calcolano uno dopo l'altro (figura~\ref{fig:rnn-forward}).
+    \item \textbf{backward}: il gradiente della loss torna indietro lungo tutto il grafo srotolato, dall'ultimo passo fino al primo, e si usa per aggiornare i pesi, che sono condivisi da tutti i passi.
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{widget}{rnn-unroll}[mode=seq2seq]
+\begin{tikzpicture}[font=\scriptsize, x=1.05cm, y=0.95cm,
+  >={Stealth[length=1.5mm, width=1.3mm]},
+  nodo/.style={rounded corners=1.5pt, minimum width=5.4mm, minimum height=4.6mm, inner sep=0pt},
+  st/.style={nodo, draw=Accent, fill=Accent!15},
+  fn/.style={nodo, draw=TextGray, fill=black!7},
+  ing/.style={nodo, draw=ObsColor, fill=ObsColor!20},
+  usc/.style={nodo, draw=FigColor, fill=FigColor!15},
+  tok/.style={nodo, draw=TextGray, fill=white, font=\tiny\ttfamily},
+  num/.style={circle, draw=Accent, fill=white, text=Accent, font=\tiny\bfseries, inner sep=0pt, minimum size=3.4mm},
+  fr/.style={->, TextGray, line width=0.55pt, shorten <=0.5pt, shorten >=0.5pt},
+  av/.style={->, Accent, line width=0.55pt, shorten <=0.5pt, shorten >=0.5pt},
+  fb/.style={->, FigColor, densely dashed, line width=0.55pt, shorten <=1pt, shorten >=1pt}]
+  % encoder: passi da 1 a 3 (il numero sopra ogni copia di f è il passo in cui viene calcolata)
+  \node[st] (h0) at (0,1) {$h^e_0$};
+  \foreach \t in {1,2,3} {
+    \node[fn] (f\t) at (2*\t-1,1) {$f_{\theta_e}$};
+    \node[st] (h\t) at (2*\t,1) {$h^e_\t$};
+    \node[ing] (x\t) at (2*\t-1,0) {$x_\t$};
+    \node[num] at (2*\t-1,1.6) {\t};
+    \draw[fr] (x\t) -- (f\t); \draw[av] (f\t) -- (h\t);
+  }
+  \draw[av] (h0) -- (f1); \draw[av] (h1) -- (f2); \draw[av] (h2) -- (f3);
+  \node[Accent] at (6,1.6) {$c$};
+  % decoder: passi da 4 a 6, ogni token generato è l'input del passo successivo
+  \foreach \s in {1,2,3} {
+    \pgfmathtruncatemacro\k{\s+3}
+    \node[fn] (g\s) at (2*\s+5,1) {$f_{\theta_d}$};
+    \node[st] (d\s) at (2*\s+6,1) {$h^d_\s$};
+    \node[usc] (z\s) at (2*\s+6,2) {$\hat{y}_\s$};
+    \node[num] at (2*\s+5,1.6) {\k};
+    \draw[av] (g\s) -- (d\s); \draw[fr] (d\s) -- (z\s);
+  }
+  \node[tok] (b1) at (7,0) {<BOS>};
+  \node[usc] (b2) at (9,0) {$\hat{y}_1$};
+  \node[usc] (b3) at (11,0) {$\hat{y}_2$};
+  \foreach \s in {1,2,3} \draw[fr] (b\s) -- (g\s);
+  \draw[av] (h3) -- (g1); \draw[av] (d1) -- (g2); \draw[av] (d2) -- (g3);
+  \draw[fb] (z1.south east) to[out=-60, in=120] (b2.north west);
+  \draw[fb] (z2.south east) to[out=-60, in=120] (b3.north west);
+  % i calcoli di ogni passo, gli stessi del widget
+  \foreach \k/\f [count=\r from 0] in {
+      1/{$h^e_1 = f_{\theta_e}(h^e_0, x_1)$},
+      2/{$h^e_2 = f_{\theta_e}(h^e_1, x_2)$},
+      3/{$h^e_3 = f_{\theta_e}(h^e_2, x_3), \quad c = h^e_3$}} {
+    \node[num] at (0.6,-0.95-0.55*\r) {\k};
+    \node[anchor=west] at (0.85,-0.95-0.55*\r) {\f};
+  }
+  \foreach \k/\f [count=\r from 0] in {
+      4/{$h^d_1 = f_{\theta_d}\big(c, E(\texttt{<BOS>})\big), \quad \hat{y}_1 = g_\phi(h^d_1)$},
+      5/{$h^d_2 = f_{\theta_d}\big(h^d_1, E(\hat{y}_1)\big), \quad \hat{y}_2 = g_\phi(h^d_2)$},
+      6/{$h^d_3 = f_{\theta_d}\big(h^d_2, E(\hat{y}_2)\big), \quad \hat{y}_3 = g_\phi(h^d_3)$}} {
+    \node[num] at (5.6,-0.95-0.55*\r) {\k};
+    \node[anchor=west] at (5.85,-0.95-0.55*\r) {\f};
+  }
+\end{tikzpicture}
+\end{widget}
+\caption{Il forward della RNN, un passo alla volta: a ogni passo si calcola il nuovo stato a partire da quello precedente e, se c'è, l'output. Nel sequence to sequence l'encoder calcola i passi da 1 a 3, e il suo ultimo stato è il vettore di contesto $c$. Il decoder parte da $c$ e calcola i passi da 4 a 6, e ogni token generato diventa l'input del passo successivo (le frecce tratteggiate). Un passo non può iniziare prima che il precedente sia finito.}
+\label{fig:rnn-forward}
+\end{figure}
+
+La loss della sequenza è la somma delle loss dei singoli passi, $\mathcal{L} = \sum_{t=1}^{T} \mathcal{L}_t$, come nel many-to-many della sezione~\ref{sec:many-to-many}. Anche la derivata rispetto a un peso, ad esempio $W_{hh}$, è quindi una somma:
+\[
+    \frac{\partial \mathcal{L}}{\partial W_{hh}} = \sum_{t=1}^{T} \frac{\partial \mathcal{L}_t}{\partial W_{hh}}
+\]
+dove il termine $t$ misura quanto la loss del passo $t$ cambia al variare di $W_{hh}$.
+
+Ogni termine, però, coinvolge tutti i passi fino a $t$. La loss $\mathcal{L}_t$ dipende da $h_t$, che dipende da $h_{t-1}$, e così via fino a $h_1$. Ad esempio, in una frase di 4 parole la loss $\mathcal{L}_4$ dipende da tutti e quattro i passi, mentre $\mathcal{L}_1$ dipende solo dal primo.
+
+La matrice $W_{hh}$ compare in ognuno di questi passi, ma è un solo parametro. Come per un nodo usato più volte (il caso 2 della figura~\ref{fig:caso-somma}), i contributi dei vari passi si sommano:
+\[
+    \frac{\partial \mathcal{L}_t}{\partial W_{hh}} = \sum_{k=1}^{t} \frac{\partial \mathcal{L}_t}{\partial h_t} \frac{\partial h_t}{\partial h_k} \frac{\partial^+ h_k}{\partial W_{hh}}
+\]
+dove $\partial^+ h_k / \partial W_{hh}$ è la derivata del solo passo $k$, in cui lo stato precedente $h_{k-1}$ si considera costante\footnote{Poiché $h_k = \tanh(W_{xh} x_k + W_{hh} h_{k-1} + b_h)$, questa derivata dipende da $h_{k-1}$. In forma matriciale, il contributo del passo $k$ è un prodotto esterno con $h_{k-1}$, ovvero una matrice $d_h \times d_h$, come $W_{hh}$.}.
+
+Il fattore centrale misura quanto lo stato $h_k$ influenza lo stato $h_t$, e per la chain rule è un prodotto:
+\[
+    \frac{\partial h_t}{\partial h_k} = \prod_{j=k+1}^{t} \frac{\partial h_j}{\partial h_{j-1}}
+\]
+Il termine $k$ della somma contiene quindi un prodotto di $t - k$ matrici Jacobiane, una per ogni passo attraversato all'indietro. Ad esempio, con $t = T$ e $k = 1$ il gradiente attraversa tutta la sequenza, e il prodotto ha $T - 1$ fattori. Questo prodotto è all'origine del vanishing e dell'exploding gradient, che vediamo nella sezione~\ref{sec:vanishing}.
+
+\subsection{Truncated BPTT}\label{sec:tbptt}
+Con sequenze molto lunghe la BPTT completa diventa troppo costosa. Ad esempio, un modello del linguaggio addestrato su un libro intero dovrebbe fare il forward su centinaia di migliaia di parole prima di poter aggiornare i pesi una sola volta. Il backward, inoltre, ha bisogno delle attivazioni di tutti i passi, quindi la memoria cresce con $T$ (circa $O(T d_h)$ per gli stati). Infine, un backward così lungo moltiplica moltissime Jacobiane, e il gradiente diventa numericamente instabile.
+
+La \textbf{Truncated BPTT} (TBPTT) elabora la sequenza un blocco alla volta (figura~\ref{fig:tbptt}):
+\begin{enumerate}
+    \item la sequenza si divide in blocchi di lunghezza fissa $K$, ovvero $x_{1:T} = (x_{1:K}, x_{K+1:2K}, \dots)$.
+    \item per ogni blocco si fa il forward, si calcola la loss del blocco e si fa il backward, che si ferma all'inizio del blocco, senza tornare fino all'inizio della sequenza. Poi si aggiornano i pesi.
+    \item lo stato alla fine di un blocco diventa lo stato iniziale del blocco successivo. Lo stato viene quindi portato avanti per tutta la sequenza, e la memoria dei blocchi precedenti non si perde.
+\end{enumerate}
+
+In pratica, il blocco successivo non riceve $h_K$, ma una sua copia staccata dal grafo:
+\[
+    h_K^{\text{next}} = \mathrm{stopgrad}(h_K)
+\]
+dove $\mathrm{stopgrad}$ lascia invariato il valore, ma impedisce al gradiente di attraversarlo\footnote{In PyTorch si ottiene con \texttt{h = h.detach()}.}. L'informazione si propaga in avanti per tutta la sequenza, mentre il gradiente si propaga all'indietro per al massimo $K$ passi. Ad esempio, con una sequenza di 12 passi e $K = 4$ si fanno tre forward e tre backward di 4 passi, e i pesi si aggiornano tre volte. In memoria servono le attivazioni di 4 passi, invece che di 12.
+
+\begin{figure}[htbp]
+\centering
+\begin{widget}{tbptt}[T=12, K=4]
+\begin{tikzpicture}[font=\scriptsize, x=0.95cm, y=0.8cm,
+  >={Stealth[length=1.3mm, width=1.1mm]},
+  cel/.style={minimum width=4.4mm, minimum height=3.6mm, inner sep=0pt},
+  ing/.style={cel, draw=ObsColor, fill=ObsColor!20},
+  st/.style={cel, draw=Accent, fill=Accent!15},
+  usc/.style={cel, draw=FigColor, fill=FigColor!15},
+  su/.style={->, TextGray, line width=0.5pt, shorten <=0.5pt, shorten >=0.5pt},
+  bwd/.style={->, red!70!black, thick}]
+  % 12 passi, blocchi di K = 4
+  \foreach \t in {1,...,12} {
+    \node[ing] (x\t) at (\t,0) {};
+    \node[st] (h\t) at (\t,1) {};
+    \node[usc] (y\t) at (\t,2) {};
+    \draw[su] (x\t) -- (h\t);
+    \draw[su] (h\t) -- (y\t);
+  }
+  \foreach \t in {1,...,11} \draw[su, Accent] (h\t) -- (h\the\numexpr\t+1\relax);
+  \foreach \b in {0,1,2} {
+    \pgfmathtruncatemacro\a{4*\b+1}
+    \pgfmathtruncatemacro\z{4*\b+4}
+    \draw[RuleGray, dashed, rounded corners=3pt] (\a-0.45,-0.45) rectangle (\z+0.45,3.55);
+    \node[draw=red!70!black, fill=red!5, minimum width=3.1cm, minimum height=4mm, inner sep=0pt] (L\b) at ({(\a+\z)/2},3.05) {loss};
+    \foreach \t in {\a,...,\z} \draw[->, TextGray!70] (y\t) -- (L\b);
+    \draw[bwd] (\z+0.3,-1.0) -- (\a-0.3,-1.0);
+  }
+  % confini dei blocchi: lo stato passa, il gradiente no
+  \foreach \c in {4.5,8.5} \draw[red!70!black, very thick] (\c,-0.8) -- (\c,-1.2);
+  \draw[->, TextGray, thick] (0.55,-0.6) -- (12.45,-0.6);
+  \node[anchor=west, TextGray] at (12.6,-0.6) {forward};
+  \node[anchor=west, red!70!black] at (12.6,-1.0) {backward};
+  \node[anchor=east] at (0.45,0) {$x_t$};
+  \node[anchor=east] at (0.45,1) {$h_t$};
+  \node[anchor=east] at (0.45,2) {$\hat{y}_t$};
+\end{tikzpicture}
+\end{widget}
+\caption{Truncated BPTT con blocchi di $K = 4$ passi (i riquadri tratteggiati). Per ogni blocco si calcola la loss, e il backward (in rosso) torna indietro solo fino all'inizio del blocco. Lo stato $h_t$ passa da un blocco al successivo (le frecce orizzontali), quindi il forward attraversa tutta la sequenza, ma il gradiente si ferma al confine tra i blocchi (le barre rosse).}
+\label{fig:tbptt}
+\end{figure}
+
+La scelta di $K$ è un compromesso. Un $K$ piccolo riduce la memoria e permette aggiornamenti più frequenti, ma il gradiente non può collegare un errore a un input più vecchio di $K$ passi, quindi la rete fatica a imparare dipendenze più lunghe. Un $K$ grande approssima meglio la BPTT completa, ma costa di più, e un backward più lungo può aggravare l'instabilità del gradiente. Con $K = T$ si ottiene la BPTT completa.
+
+Osserviamo che la TBPTT non impedisce allo stato di conservare informazioni più vecchie di $K$ passi, perché il forward porta lo stato avanti per tutta la sequenza. Tuttavia, è difficile che la rete impari a farlo, perché nessun gradiente le chiede di conservarle.
+
+\section{Vanishing ed exploding gradient}\label{sec:vanishing}
+Nella BPTT il gradiente che torna indietro nel tempo contiene un prodotto di matrici Jacobiane, una per ogni passo attraversato. Su sequenze lunghe questo prodotto rende difficile l'addestramento delle RNN \cite{Bengio1994}, perché il gradiente tende a sparire (vanishing) oppure a crescere senza controllo (exploding).
+
+\subsection{Vanishing gradient}\label{sec:vanishing-gradient}
+Nella vanilla RNN lo stato è $h_j = \tanh(a_j)$, dove la pre-attivazione $a_j = W_{xh} x_j + W_{hh} h_{j-1} + b_h$ dipende da $h_{j-1}$ attraverso $W_{hh}$. La Jacobiana di un passo è quindi:
+\[
+    \frac{\partial h_j}{\partial h_{j-1}} = D_j W_{hh}, \qquad D_j = \mathrm{diag}\big(1 - \tanh^2(a_j)\big)
+\]
+dove $D_j$ è la matrice diagonale con le derivate della tangente iperbolica, una per ogni componente di $a_j$. Il gradiente da $h_t$ a $h_k$ è quindi:
+\[
+    \frac{\partial h_t}{\partial h_k} = \prod_{j=k+1}^{t} D_j W_{hh}
+\]
+ovvero, a ogni passo all'indietro, il gradiente viene moltiplicato per $W_{hh}^T$ e per le derivate della tanh. La derivata della tangente iperbolica soddisfa $0 < 1 - \tanh^2(a) \leq 1$, e quando $|a|$ è grande la tanh è satura, quindi la derivata è circa 0. Se in media $\| D_j W_{hh} \|_2 < 1$, allora:
+\[
+    \left\| \frac{\partial h_t}{\partial h_k} \right\|_2 \leq \prod_{j=k+1}^{t} \| D_j W_{hh} \|_2 \to 0
+\]
+al crescere di $t - k$, e la decrescita è esponenziale. Ad esempio, se ogni fattore vale 0.9, dopo 50 passi il gradiente è moltiplicato per $0.9^{50} \approx 0.005$, e dopo 100 passi per circa $3 \cdot 10^{-5}$.
+
+Questo è il \textbf{vanishing gradient}: il segnale di errore che arriva dal futuro è troppo piccolo per modificare i pesi in modo da sfruttare gli input lontani. Nel caso many-to-one, ad esempio, se la parola che decide il sentiment è all'inizio di una recensione di 100 parole, il gradiente che le arriva è praticamente nullo, e la rete non impara a usarla.
+
+\subsection{Exploding gradient}\label{sec:exploding}
+Se le trasformazioni amplificano il gradiente, otteniamo il fenomeno opposto, l'\textbf{exploding gradient}. Per intuizione, consideriamo una RNN lineare, senza la tanh e senza input:
+\[
+    h_t = W_{hh} h_{t-1}
+\]
+Dopo $n$ passi lo stato vale $h_t = W_{hh}^n h_{t-n}$, e nel backward compare analogamente la potenza $(W_{hh}^T)^n$. In termini di norma:
+\[
+    \| W_{hh}^n \|_2 \leq \| W_{hh} \|_2^n = \sigma_{\max}(W_{hh})^n
+\]
+dove $\sigma_{\max}(W_{hh})$ è il valore singolare massimo di $W_{hh}$, che coincide con la sua norma 2. Se $\sigma_{\max} < 1$, il gradiente si annulla esponenzialmente (vanishing). Se $\sigma_{\max} > 1$, possono esserci direzioni amplificate esponenzialmente (exploding): ad esempio, $1.1^{50} \approx 117$.
+
+Con la tanh, la condizione vera dipende dal prodotto completo $\prod_j D_j W_{hh}$, che contiene anche le derivate della tanh. I valori singolari restano però una buona intuizione. Dato che $D_j$ non amplifica mai (i suoi elementi sono al massimo 1), $\sigma_{\max}(W_{hh}) < 1$ basta per avere vanishing, mentre $\sigma_{\max}(W_{hh}) > 1$ è necessario, ma non sufficiente, per avere exploding \cite{Pascanu2013}. In pratica, l'exploding gradient si riconosce da gradienti di norma enorme, aggiornamenti instabili, una loss che oscilla e, nei casi peggiori, valori non finiti (\texttt{NaN} o \texttt{inf}) che fanno divergere il training.
+
+La figura~\ref{fig:rnn-gradient} mostra entrambi i fenomeni su una piccola RNN, con $d_h = 16$, input casuali e $T = 40$ passi. La matrice $W_{hh}$ è una matrice ortogonale moltiplicata per $\sigma_{\max}$, quindi tutti i suoi valori singolari valgono $\sigma_{\max}$. Nella RNN lineare la norma del gradiente vale esattamente $\sigma_{\max}^{T-k}$. Con la tanh, la saturazione aggiunge altro vanishing: anche con $\sigma_{\max} = 1$, dopo 40 passi la norma scende a circa $10^{-4}$.
+
+\begin{figure}[htbp]
+\centering
+\begin{widget}{rnn-gradient}[sigma=0.9, act=lineare]
+\begin{tikzpicture}[font=\scriptsize, x=0.25cm, y=0.55cm]
+  % k da 0 a 40, in verticale il logaritmo in base 10 della norma, da 10^-5 a 10^2
+  \foreach \e/\lab in {-4/{10^{-4}}, -2/{10^{-2}}, 0/1, 2/{10^{2}}} {
+    \draw[RuleGray!60] (0,\e) -- (40,\e);
+    \node[left, TextGray] at (0,\e) {$\lab$};
+  }
+  \draw[TextGray] (0,-5) -- (40,-5);
+  \foreach \k in {0,10,20,30,40} {
+    \draw[TextGray] (\k,-5) -- (\k,-5.15);
+    \node[below, TextGray] at (\k,-5.1) {$\k$};
+  }
+  \node[below, TextGray] at (20,-5.7) {passo $k$ (la loss $\mathcal{L}_T$ è a destra, in $k = T = 40$)};
+  \node[rotate=90, TextGray] at (-7.2,-1.5) {$\| \partial \mathcal{L}_T / \partial h_k \|$};
+  \draw[TextGray, thick, densely dashed] (0,0) -- (40,0);
+  \draw[ObsColor, thick] plot coordinates {(0,1.66) (1,1.61) (2,1.57) (3,1.53) (4,1.49) (5,1.45) (6,1.41) (7,1.37) (8,1.32) (9,1.28) (10,1.24) (11,1.20) (12,1.16) (13,1.12) (14,1.08) (15,1.03) (16,0.99) (17,0.95) (18,0.91) (19,0.87) (20,0.83) (21,0.79) (22,0.75) (23,0.70) (24,0.66) (25,0.62) (26,0.58) (27,0.54) (28,0.50) (29,0.46) (30,0.41) (31,0.37) (32,0.33) (33,0.29) (34,0.25) (35,0.21) (36,0.17) (37,0.12) (38,0.08) (39,0.04) (40,0.00)};
+  \draw[Accent, thick] plot coordinates {(0,-1.83) (1,-1.78) (2,-1.74) (3,-1.69) (4,-1.65) (5,-1.60) (6,-1.56) (7,-1.51) (8,-1.46) (9,-1.42) (10,-1.37) (11,-1.33) (12,-1.28) (13,-1.24) (14,-1.19) (15,-1.14) (16,-1.10) (17,-1.05) (18,-1.01) (19,-0.96) (20,-0.92) (21,-0.87) (22,-0.82) (23,-0.78) (24,-0.73) (25,-0.69) (26,-0.64) (27,-0.59) (28,-0.55) (29,-0.50) (30,-0.46) (31,-0.41) (32,-0.37) (33,-0.32) (34,-0.27) (35,-0.23) (36,-0.18) (37,-0.14) (38,-0.09) (39,-0.05) (40,0.00)};
+  \draw[FigColor, thick] plot coordinates {(0,-4.05) (1,-3.97) (2,-3.89) (3,-3.77) (4,-3.68) (5,-3.62) (6,-3.56) (7,-3.44) (8,-3.39) (9,-3.33) (10,-3.26) (11,-3.20) (12,-3.10) (13,-2.99) (14,-2.92) (15,-2.85) (16,-2.78) (17,-2.68) (18,-2.64) (19,-2.50) (20,-2.45) (21,-2.33) (22,-2.27) (23,-2.24) (24,-2.10) (25,-1.92) (26,-1.81) (27,-1.77) (28,-1.61) (29,-1.40) (30,-1.33) (31,-1.23) (32,-1.07) (33,-0.95) (34,-0.80) (35,-0.65) (36,-0.57) (37,-0.32) (38,-0.26) (39,-0.19) (40,0.00)};
+  \node[anchor=south west, ObsColor] at (0.5,1.68) {lineare, $\sigma_{\max} = 1.1$};
+  \node[anchor=south west, TextGray] at (0.5,0.02) {lineare, $\sigma_{\max} = 1$};
+  \node[anchor=north west, Accent] at (0.5,-1.95) {lineare, $\sigma_{\max} = 0.9$};
+  \node[anchor=north west, FigColor] at (0.5,-4.12) {tanh, $\sigma_{\max} = 1$};
+\end{tikzpicture}
+\end{widget}
+\caption{La norma del gradiente $\partial \mathcal{L}_T / \partial h_k$ in una RNN con $d_h = 16$ e $T = 40$ passi, in scala logaritmica: il gradiente parte dalla loss, a destra, e torna indietro nel tempo. Nella RNN lineare la norma vale $\sigma_{\max}^{T-k}$: diminuisce esponenzialmente con $\sigma_{\max} = 0.9$ (vanishing) e aumenta esponenzialmente con $\sigma_{\max} = 1.1$ (exploding). Con la tanh, la saturazione fa sparire il gradiente anche con $\sigma_{\max} = 1$.}
+\label{fig:rnn-gradient}
+\end{figure}
+
+\subsection{Gradient clipping}\label{sec:clipping}
+Un rimedio semplice all'exploding gradient è il \textbf{gradient clipping} \cite{Pascanu2013}: se la norma del gradiente supera una soglia $\tau$, il gradiente viene riscalato in modo da avere norma $\tau$:
+\[
+    g \leftarrow \begin{cases} g & \text{se } \|g\|_2 \leq \tau \\[2pt] \tau \dfrac{g}{\|g\|_2} & \text{se } \|g\|_2 > \tau \end{cases}
+\]
+dove $g$ è il gradiente rispetto a tutti i parametri. Ad esempio, con $\tau = 5$, un gradiente di norma 100 viene riscalato a norma 5, mantenendo la direzione. Il clipping impedisce che un singolo aggiornamento sia distruttivo, ma non risolve il vanishing gradient: se $\|g\| \approx 0$, non c'è niente da riscalare. È quindi un modo per stabilizzare l'ottimizzazione, non per dare memoria alla rete.
+
+\subsection{Vantaggi e svantaggi delle RNN}\label{sec:rnn-tradeoff}
+\paragraph{Vantaggi.}
+\begin{itemize}
+    \item \textbf{Lunghezza variabile}: la stessa rete elabora sequenze di 10, 100 o 1000 passi.
+    \item \textbf{Parametri indipendenti da $T$}: grazie alla condivisione dei pesi, il modello non cresce con la sequenza.
+    \item \textbf{Contesto potenzialmente illimitato}: lo stato $h_t$ può dipendere, in teoria, da tutta la storia $x_{1:t}$.
+    \item \textbf{Simmetria nel tempo}: gli stessi pesi elaborano ogni passo, quindi un pattern viene trattato allo stesso modo in qualsiasi posizione.
+\end{itemize}
+
+\paragraph{Svantaggi.}
+\begin{itemize}
+    \item \textbf{Computazione sequenziale}: per calcolare $h_t$ serve $h_{t-1}$, quindi i passi non si possono parallelizzare (figura~\ref{fig:rnn-forward}), e il training è lento.
+    \item \textbf{Dipendenze lunghe difficili da imparare}: la dipendenza teorica da tutta la storia non significa che la rete riesca a sfruttarla, a causa del vanishing gradient.
+    \item \textbf{Stato a capacità limitata}: tutta la storia deve stare in un vettore di dimensione $d_h$.
+    \item \textbf{Gradiente fragile}: i prodotti di molte Jacobiane producono vanishing o exploding gradient.
+\end{itemize}
+Il clipping risolve l'exploding gradient, ma per il vanishing gradient serve un'architettura diversa.
+
+\section{Long Short-Term Memory}\label{sec:lstm}
+La \textbf{Long Short-Term Memory} (LSTM) \cite{Hochreiter1997} è una RNN con una memoria controllata. Accanto all'hidden state $h_t$, introduce un secondo stato, il \textbf{cell state} $c_t$, che fa da memoria. A ogni passo, dei \textbf{gate} decidono quanto della memoria conservare, quanto scriverci e quanto esporne in $h_t$. Le equazioni sono:
+\[
+\begin{aligned}
+    f_t &= \sigma(W_f [h_{t-1}; x_t] + b_f) \\
+    i_t &= \sigma(W_i [h_{t-1}; x_t] + b_i) \\
+    \tilde{c}_t &= \tanh(W_c [h_{t-1}; x_t] + b_c) \\
+    o_t &= \sigma(W_o [h_{t-1}; x_t] + b_o) \\
+    c_t &= f_t \odot c_{t-1} + i_t \odot \tilde{c}_t \\
+    h_t &= o_t \odot \tanh(c_t)
+\end{aligned}
+\]
+dove $[h_{t-1}; x_t]$ è la concatenazione dello stato precedente e dell'input, $\sigma$ è la sigmoide, che restituisce valori tra 0 e 1, e $\odot$ è il prodotto elemento per elemento\footnote{Nelle slide del corso le quattro trasformazioni sono scritte come un unico prodotto matriciale, $(i, f, o, g) = (\sigma, \sigma, \sigma, \tanh)\big(W [h_{t-1}; x_t]\big)$, e il candidato $\tilde{c}_t$ si chiama $g$ (gate gate).} (figura~\ref{fig:lstm-cella}). I gate $f_t$, $i_t$ e $o_t$ sono vettori di $d_h$ componenti, una per ogni componente della memoria.
+
+Le quattro matrici hanno dimensione $d_h \times (d_h + d_x)$, quindi una LSTM ha quattro volte i parametri ricorrenti di una vanilla RNN con lo stesso stato. Nell'esempio della sezione~\ref{sec:vanilla-rnn}, con $d_x = 300$ e $d_h = 128$, si passa da $54\,912$ a $219\,648$ parametri (bias compresi, senza lo strato di output).
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth,
+  gate/.style={draw=Accent, fill=Accent!10, rounded corners=2pt, minimum width=8mm, minimum height=6mm, inner sep=1pt},
+  op/.style={draw=TextGray, fill=white, circle, minimum size=5.5mm, inner sep=0pt},
+  linea/.style={->, TextGray},
+  cella/.style={->, LemmaColor, very thick}]
+  % cell state
+  \node[anchor=east] (cp) at (0,3.2) {$c_{t-1}$};
+  \node[op] (m1) at (1.5,3.2) {$\odot$};
+  \node[op] (ad) at (3.0,3.2) {$+$};
+  \node[anchor=west] (cn) at (6.8,3.2) {$c_t$};
+  \draw[cella] (cp) -- (m1);
+  \draw[cella] (m1) -- (ad);
+  \draw[cella] (ad) -- (cn);
+  % i quattro gate, calcolati da [h_{t-1}; x_t]
+  \node[gate] (gf) at (1.5,1.35) {$\sigma$};
+  \node[gate] (gi) at (2.4,1.35) {$\sigma$};
+  \node[gate] (gc) at (3.6,1.35) {$\tanh$};
+  \node[gate] (go) at (4.6,1.35) {$\sigma$};
+  \node[op] (m2) at (3.0,2.3) {$\odot$};
+  \draw[linea] (gf) -- node[left, pos=0.45] {$f_t$} (m1);
+  \draw[linea] (gi) -- node[left, pos=0.4, inner sep=2pt] {$i_t$} (m2);
+  \draw[linea] (gc) -- node[right, pos=0.4, inner sep=2pt] {$\tilde{c}_t$} (m2);
+  \draw[linea] (m2) -- (ad);
+  % hidden state
+  \fill[LemmaColor] (5.9,3.2) circle (1.6pt);
+  \node[draw=TextGray, fill=white, rounded corners=2pt, minimum width=9mm, minimum height=5.5mm, inner sep=1pt] (tc) at (5.9,2.3) {$\tanh$};
+  \node[op] (m3) at (5.9,1.35) {$\odot$};
+  \draw[->, LemmaColor, thick] (5.9,3.2) -- (tc);
+  \draw[linea] (tc) -- (m3);
+  \draw[linea] (go) -- node[above, pos=0.45] {$o_t$} (m3);
+  \node[anchor=west] (hn) at (6.8,0.45) {$h_t$};
+  \draw[->, Accent, thick] (m3) |- (hn);
+  % input della cella
+  \node[anchor=east] (hp) at (0,0.45) {$h_{t-1}$};
+  \node (xt) at (0.8,-0.5) {$x_t$};
+  \draw[Accent, thick] (hp) -- (4.6,0.45);
+  \draw[->, ObsColor, thick] (xt) -- (0.8,0.45);
+  \foreach \g in {gf,gi,gc,go} \draw[linea] (\g |- hp) -- (\g);
+  \node[TextGray, font=\scriptsize] at (2.9,0.2) {$[h_{t-1}; x_t]$};
+  % il gradiente lungo il cell state
+  \draw[->, red!70!black, thick] (6.7,3.62) -- node[above, font=\scriptsize] {gradiente: solo il prodotto per $f_t$} (0.1,3.62);
+\end{tikzpicture}
+\caption{La cella di una LSTM. In alto il cell state (in verde), che passa da $c_{t-1}$ a $c_t$ con un prodotto elemento per elemento per il forget gate $f_t$ e una somma. In basso i quattro gate, calcolati a partire da $h_{t-1}$ e $x_t$. L'hidden state $h_t$ è il cell state, passato per la tanh, filtrato dall'output gate $o_t$. In rosso il percorso del gradiente lungo il cell state: da $c_t$ a $c_{t-1}$ viene solo moltiplicato per $f_t$.}
+\label{fig:lstm-cella}
+\end{figure}
+
+\subsection{Il ruolo dei gate}\label{sec:gate}
+\begin{description}
+    \item[Forget gate] Il forget gate $f_t$ decide quanto della memoria precedente conservare, con il termine $f_t \odot c_{t-1}$. Per ogni componente $j$ della memoria, se $f_{t,j} \approx 1$ la memoria viene conservata, se $f_{t,j} \approx 0$ viene cancellata, e con valori intermedi viene attenuata. Il gate non prende quindi una decisione binaria, ma una regolazione continua e differenziabile\footnote{Il forget gate non c'era nella LSTM originale \cite{Hochreiter1997}, ed è stato aggiunto qualche anno dopo \cite{Gers2000}. Oggi fa parte della LSTM standard.}.
+    \item[Input gate e candidato] Il candidato $\tilde{c}_t$, con valori tra $-1$ e 1, è il contenuto che si potrebbe scrivere nella memoria. L'input gate $i_t$ decide quanto scriverne, con il termine $i_t \odot \tilde{c}_t$. La LSTM separa quindi due decisioni: cosa memorizzare ($\tilde{c}_t$) e quanto ($i_t$).
+    \item[Output gate] L'output gate $o_t$ decide quanta memoria esporre nell'hidden state, $h_t = o_t \odot \tanh(c_t)$. L'hidden state è quello che vedono l'output e il passo successivo, quindi una LSTM può conservare un'informazione in $c_t$ senza mostrarla subito in $h_t$.
+\end{description}
+
+Torniamo alla frase sul film. La figura~\ref{fig:lstm-gates} mostra una LSTM giocattolo, con un cell state di una sola componente e pesi scelti a mano (non imparati), che legge la frase una parola alla volta. Ogni parola è descritta da tre numeri: quanto è positiva ($p$), quanto è negativa ($n$) e se è la congiunzione ``ma'' ($a = 1$). I gate dipendono solo dalla parola corrente:
+\[
+\begin{aligned}
+    f_t &= \sigma(4 - 9a_t), & i_t &= \sigma\big(9(p_t + n_t) - 4\big), \\
+    \tilde{c}_t &= \tanh\big(2.5\,(p_t - n_t)\big), & o_t &= \sigma(3) \approx 0.95
+\end{aligned}
+\]
+Su ``promettente'' l'input gate si apre, e il cell state sale a 0.96. Su ``ma'' il forget gate si chiude ($f_t \approx 0.01$), e la memoria si svuota. Su ``deludente'' l'input gate si riapre, e il cell state scende a $-0.97$: la frase è negativa. Senza forget gate, ovvero con $f_t = 1$ sempre, ``promettente'' e ``deludente'' si sommano, e il cell state finale vale circa 0: la rete non saprebbe dire se la frase è positiva o negativa.
+
+\begin{figure}[htbp]
+\centering
+\begin{widget}{lstm-gates}[frase=promettente]
+\begin{tikzpicture}[font=\scriptsize, x=1.25cm, y=0.52cm,
+  cella/.style={minimum width=12mm, minimum height=4.8mm, inner sep=0pt, draw=white}]
+  % valori calcolati con la LSTM giocattolo del testo (gli stessi del widget)
+  \foreach \w [count=\j from 0] in {il, film, sembrava, promettente, ma, dopo, un'ora, è, diventato, deludente}
+    \node[font=\scriptsize\itshape, anchor=base] at (\j,0.75) {\w};
+  \foreach \r/\lab/\vals in {
+      0/{$f_t$}/{0.98,0.98,0.98,0.98,0.01,0.98,0.98,0.98,0.98,0.98},
+      1/{$i_t$}/{0.02,0.02,0.02,0.98,0.02,0.02,0.02,0.02,0.02,0.99},
+      2/{$\tilde{c}_t$}/{0.00,0.00,0.00,0.98,0.00,0.00,0.00,0.00,0.00,-0.99},
+      3/{$c_t$}/{0.00,0.00,0.00,0.96,0.01,0.01,0.01,0.01,0.01,-0.97},
+      4/{$h_t$}/{0.00,0.00,0.00,0.71,0.01,0.01,0.01,0.01,0.01,-0.71},
+      5.4/{$c_t$ senza $f_t$}/{0.00,0.00,0.00,0.96,0.96,0.96,0.96,0.96,0.96,-0.02}} {
+    \node[anchor=east] at (-0.55,-\r) {\lab};
+    \foreach \v [count=\j from 0] in \vals {
+      \pgfmathtruncatemacro\tinta{min(abs(\v),1)*50}
+      \ifdim \v pt<0pt \def\col{ObsColor}\else \def\col{Accent}\fi
+      \node[cella, fill=\col!\tinta] at (\j,-\r) {$\v$};
+    }
+  }
+  \draw[RuleGray] (-0.5,-4.75) -- (9.5,-4.75);
+\end{tikzpicture}
+\end{widget}
+\caption{Una LSTM giocattolo, con un cell state scalare e pesi scelti a mano, legge la frase una parola alla volta. Il forget gate $f_t$ resta vicino a 1, tranne su ``ma'', dove svuota la memoria. L'input gate $i_t$ si apre solo sulle parole con una polarità, e il candidato $\tilde{c}_t$ ne ha il segno (in verde petrolio i valori positivi, in ocra quelli negativi). L'ultima riga mostra il cell state con $f_t = 1$ sempre: senza forget gate le due parti della frase si annullano. L'output gate vale sempre circa 0.95.}
+\label{fig:lstm-gates}
+\end{figure}
+
+\subsection{Il flusso del gradiente nella LSTM}\label{sec:lstm-gradiente}
+Il punto più importante della LSTM non sono i gate in sé, ma la forma \textbf{additiva} dell'aggiornamento del cell state:
+\[
+    c_t = f_t \odot c_{t-1} + i_t \odot \tilde{c}_t
+\]
+Nella vanilla RNN tutto lo stato viene moltiplicato per una matrice e passa per una non linearità a ogni passo. Nella LSTM, invece, c'è un percorso quasi lineare lungo il cell state (in rosso nella figura~\ref{fig:lstm-cella}). Considerando solo questo percorso diretto:
+\[
+    \frac{\partial c_t}{\partial c_{t-1}} \approx \mathrm{diag}(f_t), \qquad \frac{\partial c_t}{\partial c_k} \approx \prod_{j=k+1}^{t} \mathrm{diag}(f_j)
+\]
+Il gradiente da $c_t$ a $c_{t-1}$ viene quindi solo moltiplicato, elemento per elemento, per $f_t$, senza la matrice $W_{hh}$ e senza la derivata della tanh. Se i forget gate sono vicini a 1, ovvero $f_j \approx \mathbf{1}$, allora $\frac{\partial c_t}{\partial c_k} \approx I$: il gradiente viaggia per molti passi senza essere trasformato ogni volta da una matrice densa. Ad esempio, con $f_j = 0.99$ per 40 passi, il gradiente conserva $0.99^{40} \approx 0.67$ della sua norma, contro circa $10^{-4}$ della vanilla RNN con la tanh (figura~\ref{fig:lstm-gradient}).
+
+\begin{figure}[htbp]
+\centering
+\begin{widget}{rnn-gradient}[lstm, sigma=1, act=tanh, f=0.99]
+\begin{tikzpicture}[font=\scriptsize, x=0.25cm, y=0.55cm]
+  % stessi assi della figura precedente, da 10^-5 a 10
+  \foreach \e/\lab in {-4/{10^{-4}}, -2/{10^{-2}}, 0/1} {
+    \draw[RuleGray!60] (0,\e) -- (40,\e);
+    \node[left, TextGray] at (0,\e) {$\lab$};
+  }
+  \draw[TextGray] (0,-5) -- (40,-5);
+  \foreach \k in {0,10,20,30,40} {
+    \draw[TextGray] (\k,-5) -- (\k,-5.15);
+    \node[below, TextGray] at (\k,-5.1) {$\k$};
+  }
+  \node[below, TextGray] at (20,-5.7) {passo $k$ (la loss $\mathcal{L}_T$ è a destra, in $k = T = 40$)};
+  \node[rotate=90, TextGray, align=center] at (-7.2,-2) {norma del gradiente};
+  \draw[LemmaColor, thick] plot coordinates {(0,-0.17) (1,-0.17) (2,-0.17) (3,-0.16) (4,-0.16) (5,-0.15) (6,-0.15) (7,-0.14) (8,-0.14) (9,-0.14) (10,-0.13) (11,-0.13) (12,-0.12) (13,-0.12) (14,-0.11) (15,-0.11) (16,-0.10) (17,-0.10) (18,-0.10) (19,-0.09) (20,-0.09) (21,-0.08) (22,-0.08) (23,-0.07) (24,-0.07) (25,-0.07) (26,-0.06) (27,-0.06) (28,-0.05) (29,-0.05) (30,-0.04) (31,-0.04) (32,-0.03) (33,-0.03) (34,-0.03) (35,-0.02) (36,-0.02) (37,-0.01) (38,-0.01) (39,-0.00) (40,0.00)};
+  \draw[LemmaColor, thick, densely dashed] plot coordinates {(0,-1.83) (1,-1.78) (2,-1.74) (3,-1.69) (4,-1.65) (5,-1.60) (6,-1.56) (7,-1.51) (8,-1.46) (9,-1.42) (10,-1.37) (11,-1.33) (12,-1.28) (13,-1.24) (14,-1.19) (15,-1.14) (16,-1.10) (17,-1.05) (18,-1.01) (19,-0.96) (20,-0.92) (21,-0.87) (22,-0.82) (23,-0.78) (24,-0.73) (25,-0.69) (26,-0.64) (27,-0.59) (28,-0.55) (29,-0.50) (30,-0.46) (31,-0.41) (32,-0.37) (33,-0.32) (34,-0.27) (35,-0.23) (36,-0.18) (37,-0.14) (38,-0.09) (39,-0.05) (40,0.00)};
+  \draw[FigColor, thick] plot coordinates {(0,-4.05) (1,-3.97) (2,-3.89) (3,-3.77) (4,-3.68) (5,-3.62) (6,-3.56) (7,-3.44) (8,-3.39) (9,-3.33) (10,-3.26) (11,-3.20) (12,-3.10) (13,-2.99) (14,-2.92) (15,-2.85) (16,-2.78) (17,-2.68) (18,-2.64) (19,-2.50) (20,-2.45) (21,-2.33) (22,-2.27) (23,-2.24) (24,-2.10) (25,-1.92) (26,-1.81) (27,-1.77) (28,-1.61) (29,-1.40) (30,-1.33) (31,-1.23) (32,-1.07) (33,-0.95) (34,-0.80) (35,-0.65) (36,-0.57) (37,-0.32) (38,-0.26) (39,-0.19) (40,0.00)};
+  \node[anchor=south west, LemmaColor] at (0.5,-0.12) {LSTM, $f = 0.99$: $\| \partial \mathcal{L}_T / \partial c_k \|$};
+  \node[anchor=north west, LemmaColor] at (0.5,-1.95) {LSTM, $f = 0.9$};
+  \node[anchor=north west, FigColor] at (0.5,-4.12) {vanilla RNN, tanh, $\sigma_{\max} = 1$: $\| \partial \mathcal{L}_T / \partial h_k \|$};
+\end{tikzpicture}
+\end{widget}
+\caption{La stessa RNN della figura~\ref{fig:rnn-gradient}, con la tanh e $\sigma_{\max} = 1$, confrontata con il percorso diretto lungo il cell state di una LSTM, con tutti i forget gate uguali a $f$. Lungo il cell state il gradiente viene moltiplicato solo per $f$ a ogni passo: con $f = 0.99$, dopo 40 passi ne resta il 67\%. Se i forget gate sono più bassi, ad esempio $f = 0.9$, il gradiente torna a diminuire esponenzialmente.}
+\label{fig:lstm-gradient}
+\end{figure}
+
+\subsection{Le LSTM risolvono il vanishing gradient?}\label{sec:lstm-limiti}
+Lo attenuano, ma non lo eliminano in ogni caso. La LSTM rende più facile conservare un'informazione per molti passi: se $f_t = 1$ e $i_t = 0$, il cell state resta invariato, $c_t = c_{t-1}$, e il percorso diretto del gradiente viene preservato. In una vanilla RNN, invece, è molto più difficile imparare una matrice $W_{hh}$ che conservi l'informazione nello stato. Tuttavia:
+\begin{itemize}
+    \item i forget gate possono assumere valori minori di 1, e il prodotto torna a decrescere esponenzialmente.
+    \item gli altri percorsi del grafo, ad esempio quelli che passano per $h_t$ e per i gate, attraversano matrici e non linearità.
+    \item sequenze estremamente lunghe restano difficili, e l'ottimizzazione può essere comunque instabile.
+    \item la computazione resta sequenziale, e lo stato ha comunque una dimensione finita.
+\end{itemize}
+Per questo, in pratica, insieme alle LSTM si continuano a usare il gradient clipping, inizializzazioni opportune, la normalizzazione, il dropout e sequenze di lunghezza controllata, monitorando la norma dei gradienti.
+
+\paragraph{xLSTM.} Più di recente sono state proposte le \textbf{xLSTM} (extended LSTM) \cite{Beck2024}, che affrontano tre limiti della LSTM: la difficoltà di rivedere una decisione di memorizzazione quando arriva un'informazione più rilevante, la capacità limitata del cell state e la computazione sequenziale. Per farlo introducono dei gate esponenziali e due nuove celle: la sLSTM, con una memoria scalare, e la mLSTM, con una memoria matriciale e un training parallelizzabile sui passi della sequenza. In questo modo riescono a sfruttare contesti più lunghi.
+
+\section*{Riferimenti}
+Il materiale visto in questo capitolo comprende:
+\begin{itemize}
+    \item Materiale visto a lezione (17 novembre 2026).
+    \item Slide del corso \emph{Sequence Modelling} (credit Fei-Fei Li, Justin Johnson e Serena Yeung) e note didattiche del corso \emph{Sequence Modeling, RNN e LSTM}.
+    \item Appunti di Daniele Materia, capitolo 9, per la Backpropagation Through Time e la Truncated BPTT: \url{https://danielemateria.github.io}.
+    \item Capitolo 10, \emph{Sequence Modeling: Recurrent and Recursive Nets}, del libro \citetitle{Goodfellow-et-al-2016} \cite{Goodfellow-et-al-2016}, indicato nelle slide.
+    \item \citetitle{Vennerod2021} \cite{Vennerod2021}, indicato nelle slide, sulle LSTM.
+    \item I paper originali della Elman RNN, della LSTM e del forget gate: \citetitle{Elman1990} \cite{Elman1990}, \citetitle{Hochreiter1997} \cite{Hochreiter1997} e \citetitle{Gers2000} \cite{Gers2000}.
+    \item \citetitle{Bengio1994} \cite{Bengio1994} e \citetitle{Pascanu2013} \cite{Pascanu2013}, citati nelle slide, per il vanishing e l'exploding gradient e per il gradient clipping.
+    \item \citetitle{Sutskever2014} \cite{Sutskever2014}, per il sequence to sequence.
+    \item \citetitle{Bahdanau2015} \cite{Bahdanau2015} e \citetitle{Vaswani2017} \cite{Vaswani2017}, per l'attention e il Transformer.
+    \item \citetitle{Beck2024} \cite{Beck2024}, per le xLSTM.
+\end{itemize}

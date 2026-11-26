@@ -1,0 +1,13 @@
+/* tabella: una colonna per parola, il colore della cella dipende dal valore (lo calcola index.js) */
+.w-lstmg .word { fill: var(--ink-soft); font-family: var(--font-serif); font-style: italic; font-size: 13px; text-anchor: middle; transition: opacity calc(0.3s / var(--speed, 1)); }
+.w-lstmg .word.cur { fill: var(--accent); font-weight: 700; }
+.w-lstmg .word.todo { opacity: 0.45; }
+.w-lstmg .rl { fill: var(--ink); font-family: var(--font-serif); font-size: 15px; text-anchor: end; dominant-baseline: central; }
+.w-lstmg .rl .sym { font-style: italic; }
+.w-lstmg .rl .ix { font-size: 10px; font-style: italic; }
+.w-lstmg .rn { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 9.5px; text-anchor: end; dominant-baseline: central; }
+.w-lstmg .cl { stroke: var(--rule); stroke-width: 0.8; transition: fill calc(0.35s / var(--speed, 1)); }
+.w-lstmg .cl.empty { fill: var(--surface); }
+.w-lstmg .cv { fill: var(--ink); font-family: var(--font-mono); font-size: 11px; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.w-lstmg .frame { fill: none; stroke: var(--accent); stroke-width: 2; transition: x calc(0.4s / var(--speed, 1)) ease; }
+.w-lstmg .eq-line.small { margin-top: 0.15rem; font-size: 0.95rem; }

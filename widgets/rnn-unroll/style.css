@@ -1,0 +1,43 @@
+/* nodi: stato (verde petrolio), copie di f (grigio), input (ocra), output (prugna), come nella figura del PDF */
+.w-unroll .nd rect {
+  stroke-width: 1.4;
+  transition: fill calc(0.35s / var(--speed, 1)), stroke-width calc(0.35s / var(--speed, 1));
+}
+.w-unroll .nd, .w-unroll .ar, .w-unroll .par, .w-unroll .ctx { transition: opacity calc(0.35s / var(--speed, 1)); }
+.w-unroll .nd.st rect { fill: color-mix(in oklab, var(--accent-soft) 14%, var(--surface)); stroke: var(--accent); }
+.w-unroll .nd.fn rect { fill: color-mix(in oklab, var(--ink) 6%, var(--surface)); stroke: var(--ink-soft); }
+.w-unroll .nd.in rect { fill: color-mix(in oklab, var(--obs) 16%, var(--surface)); stroke: var(--obs); }
+.w-unroll .nd.out rect { fill: color-mix(in oklab, var(--fig) 14%, var(--surface)); stroke: var(--fig); }
+.w-unroll .nd.tok rect { fill: var(--surface); stroke: var(--ink-soft); stroke-dasharray: 3 2; }
+.w-unroll .nd text, .w-unroll .theta text {
+  fill: var(--ink); font-family: var(--font-serif); font-style: italic; font-size: 15px;
+  text-anchor: middle; dominant-baseline: central; pointer-events: none;
+}
+.w-unroll .ml-s { font-size: 10px; }
+.w-unroll .ml-s2 { font-size: 8px; }
+.w-unroll .nd text.tok-t { font-family: var(--font-mono); font-style: normal; font-size: 9px; }
+
+/* passo corrente e passi non ancora calcolati */
+.w-unroll .todo { opacity: 0.18; }
+.w-unroll .nd.cur rect { stroke-width: 2.6; }
+.w-unroll .nd.st.cur rect { fill: color-mix(in oklab, var(--accent-soft) 45%, var(--surface)); }
+.w-unroll .nd.fn.cur rect { fill: color-mix(in oklab, var(--accent-soft) 22%, var(--surface)); stroke: var(--accent); }
+.w-unroll .nd.in.cur rect { fill: color-mix(in oklab, var(--obs) 38%, var(--surface)); }
+.w-unroll .nd.out.cur rect { fill: color-mix(in oklab, var(--fig) 36%, var(--surface)); }
+
+/* frecce: lungo la catena degli stati, verso l'alto, e dall'output all'input del passo dopo */
+.w-unroll .ar line, .w-unroll .ar .l { stroke: var(--ink-soft); stroke-width: 1.4; fill: none; }
+.w-unroll .ar .head { fill: var(--ink-soft); }
+.w-unroll .ar.hh line { stroke: var(--accent-soft); }
+.w-unroll .ar.hh .head { fill: var(--accent-soft); }
+.w-unroll .ar.fb .l { stroke: var(--fig); stroke-dasharray: 5 4; }
+.w-unroll .ar.fb .head { fill: var(--fig); }
+.w-unroll .ar.cur line, .w-unroll .ar.cur .l { stroke: var(--accent); stroke-width: 2.4; }
+.w-unroll .ar.cur .head { fill: var(--accent); }
+
+/* parametri condivisi */
+.w-unroll .theta circle { fill: var(--surface); stroke: var(--ink-soft); stroke-width: 1.4; transition: stroke calc(0.35s / var(--speed, 1)); }
+.w-unroll .theta.cur circle { stroke: var(--accent); stroke-width: 2.4; }
+.w-unroll .par { fill: none; stroke: var(--ink-soft); stroke-width: 1.2; stroke-dasharray: 2 3; opacity: 0.55; }
+.w-unroll .par.cur { stroke: var(--accent); stroke-width: 2; opacity: 1; }
+.w-unroll .ctx { fill: var(--accent); font-family: var(--font-serif); font-style: italic; font-size: 16px; font-weight: 700; text-anchor: middle; }

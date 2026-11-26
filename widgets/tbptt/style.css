@@ -1,0 +1,33 @@
+/* celle: input (ocra), stato (verde petrolio), output (prugna), come nella figura del PDF */
+.w-tbptt .c { stroke-width: 1.2; transition: fill calc(0.35s / var(--speed, 1)), stroke calc(0.35s / var(--speed, 1)), opacity calc(0.35s / var(--speed, 1)); }
+.w-tbptt .c.in { fill: color-mix(in oklab, var(--obs) 16%, var(--surface)); stroke: var(--obs); }
+.w-tbptt .c.st { fill: color-mix(in oklab, var(--accent-soft) 14%, var(--surface)); stroke: var(--accent); }
+.w-tbptt .c.out { fill: color-mix(in oklab, var(--fig) 14%, var(--surface)); stroke: var(--fig); }
+.w-tbptt .c.cur.st { fill: color-mix(in oklab, var(--accent-soft) 50%, var(--surface)); }
+.w-tbptt .c.cur.out { fill: color-mix(in oklab, var(--fig) 40%, var(--surface)); }
+.w-tbptt .c.grad { stroke: var(--hot); stroke-width: 2.2; }
+.w-tbptt .c.grad.st { fill: color-mix(in oklab, var(--hot) 16%, var(--surface)); }
+.w-tbptt .todo { opacity: 0.25; }
+
+/* frecce verticali e catena degli stati; in evidenza lo stato che passa al blocco successivo */
+.w-tbptt .ar { stroke: var(--ink-soft); stroke-width: 1; transition: opacity calc(0.35s / var(--speed, 1)); }
+.w-tbptt .hh { stroke: var(--accent-soft); stroke-width: 1.4; transition: stroke calc(0.35s / var(--speed, 1)), opacity calc(0.35s / var(--speed, 1)); }
+.w-tbptt .hh.carry { stroke: var(--accent); stroke-width: 3; }
+.w-tbptt .fan { stroke: var(--ink-soft); stroke-width: 0.8; opacity: 0.7; transition: opacity calc(0.35s / var(--speed, 1)); }
+.w-tbptt .fan.todo { opacity: 0.15; }
+
+/* blocchi e loss */
+.w-tbptt .frame { fill: none; stroke: var(--rule); stroke-width: 1.2; stroke-dasharray: 5 4; transition: stroke calc(0.35s / var(--speed, 1)), opacity calc(0.35s / var(--speed, 1)); }
+.w-tbptt .frame.cur { stroke: var(--ink-soft); stroke-width: 1.6; }
+.w-tbptt .loss rect { fill: color-mix(in oklab, var(--hot) 6%, var(--surface)); stroke: var(--hot); stroke-width: 1.2; }
+.w-tbptt .loss text { fill: var(--ink); font-family: var(--font-sans); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+.w-tbptt .loss { transition: opacity calc(0.35s / var(--speed, 1)); }
+
+/* forward in grigio su tutta la parte già elaborata, backward in rosso solo nel blocco corrente */
+.w-tbptt .fwd { fill: none; stroke: var(--ink-soft); stroke-width: 2.2; transition: d calc(0.5s / var(--speed, 1)); }
+.w-tbptt .bwd { fill: none; stroke: var(--hot); stroke-width: 2.6; opacity: 0; transition: d calc(0.5s / var(--speed, 1)), opacity calc(0.3s / var(--speed, 1)); }
+.w-tbptt .bwd.on { opacity: 1; }
+.w-tbptt .stop { stroke: var(--hot); stroke-width: 3; opacity: 0.3; transition: opacity calc(0.3s / var(--speed, 1)); }
+.w-tbptt .stop.on { opacity: 1; }
+.w-tbptt .rowlab { fill: var(--ink-soft); font-family: var(--font-serif); font-style: italic; font-size: 13px; text-anchor: end; dominant-baseline: central; }
+.w-tbptt .sl { grid-template-columns: 9rem 1fr 2.4rem; }

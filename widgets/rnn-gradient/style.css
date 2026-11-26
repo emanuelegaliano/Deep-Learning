@@ -1,0 +1,21 @@
+/* strisce: una cella per passo, colorata dalla norma del gradiente (il colore lo calcola index.js) */
+.w-rgrad .cell-g { stroke: var(--rule); stroke-width: 0.8; transition: fill calc(0.2s / var(--speed, 1)); }
+.w-rgrad .cell-g.empty { fill: var(--surface); }
+.w-rgrad .rowlab { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 12px; text-anchor: end; dominant-baseline: central; }
+.w-rgrad .loss-lab { fill: var(--hot); font-family: var(--font-serif); font-style: italic; font-size: 14px; font-weight: 700; text-anchor: middle; }
+.w-rgrad .ix { font-size: 0.75em; }
+.w-rgrad .ex { font-size: 0.75em; }
+
+/* grafico in scala logaritmica: RNN in verde petrolio, LSTM in verde, come nella figura del PDF */
+.w-rgrad .grid { stroke: var(--rule); stroke-width: 0.8; }
+.w-rgrad .one { stroke: var(--ink-soft); stroke-width: 1; stroke-dasharray: 5 4; }
+.w-rgrad .axis { stroke: var(--ink-soft); stroke-width: 1; }
+.w-rgrad .tick { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 11px; text-anchor: middle; }
+.w-rgrad .tick.l { text-anchor: end; dominant-baseline: central; }
+.w-rgrad .axlab { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 11.5px; text-anchor: middle; }
+.w-rgrad .curve { fill: none; stroke-width: 2.4; stroke-linejoin: round; }
+.w-rgrad .curve.rnn { stroke: var(--accent); }
+.w-rgrad .curve.lstm { stroke: var(--lemma); }
+.w-rgrad .dot.rnn { fill: var(--accent); }
+.w-rgrad .dot.lstm { fill: var(--lemma); }
+.w-rgrad .sl { grid-template-columns: 7.5rem 1fr 3rem; }
