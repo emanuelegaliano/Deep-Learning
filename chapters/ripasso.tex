@@ -1,5 +1,5 @@
-\chapter{Ripasso: dal Machine Learning alle reti neurali}\label{ch:ripasso}
-Il Deep Learning non nasce dal nulla: le reti neurali profonde riutilizzano quasi tutti gli strumenti già visti nel Machine Learning classico, ovvero un modello parametrico, una funzione di loss da minimizzare, la discesa del gradiente e la regolarizzazione. In questo capitolo riprendiamo questi strumenti partendo dalla regressione logistica e dal modello softmax, mostriamo che il softmax può già essere visto come una rete neurale molto semplice e arriviamo, attraverso il problema della rappresentazione dei dati, al Multi-Layer Perceptron. Il capitolo si chiude con la domanda che motiva tutto il capitolo successivo: come si calcolano i gradienti di una rete con uno o più hidden layer?
+\chapter{Softmax, modelli lineari e MLP}\label{ch:ripasso}
+Il Deep Learning non nasce dal nulla: le reti neurali profonde riutilizzano quasi tutti gli strumenti già visti nel Machine Learning classico, ovvero un modello parametrico, una funzione di loss da minimizzare, la discesa del gradiente e la regolarizzazione. Questo capitolo spiega concetti come la softmax e le sue applicazioni, e le reti neurali feed-forward, anche chiamate Multi-Layer Perceptron (MLP), che sono la base di molti modelli di Deep Learning.
 
 \section{Gli ingredienti di un algoritmo di Machine Learning}
 Qualunque algoritmo di Machine Learning supervisionato che vedremo è costruito a partire dagli stessi elementi:
@@ -46,7 +46,7 @@ che penalizza fortemente le predizioni sicure ma sbagliate: se $y^{(i)} = 1$ e $
 Per eseguire una classificazione multiclasse con la regressione logistica si può ricorrere all'approccio \textbf{one vs all}, addestrando un classificatore binario per ogni classe. Questa strategia presenta però diverse criticità: il numero di classificatori cresce con il numero di classi, possono comparire regioni di incertezza e le probabilità restituite dai singoli classificatori non sono facilmente confrontabili. Per questo motivo si introduce un modello pensato direttamente per il caso multiclasse.
 
 \section{Softmax}\label{sec:softmax}
-Il \textbf{softmax} è il framework di learning per eseguire la classificazione multiclasse, ed è un'estensione della regressione logistica. Le etichette appartengono ora a $K$ classi, $y^{(i)} \in \{0, 1, \dots, K-1\}$, e vengono rappresentate con il \textbf{one-hot encoding}, ovvero come un vettore di $K$ componenti tutte nulle tranne quella corrispondente alla classe corretta, che vale 1.
+La \textbf{softmax} è un'estensione della regressione logistica per la classificazione multiclasse. Invece di restituire una singola probabilità, il softmax produce un vettore di probabilità che somma a 1 dove l'$i$-esimo componente rappresenta la probabilità di appartenere all'$i$-esima classe. La classe con la probabilità più alta viene scelta come predizione. Le etichette appartengono ora a $K$ classi, $y^{(i)} \in \{0, 1, \dots, K-1\}$, e vengono rappresentate con il \textbf{one-hot encoding}, ovvero come un vettore di $K$ componenti tutte nulle tranne quella corrispondente alla classe corretta.
 
 \subsection{Il modello}
 Dato un input $x$, vogliamo stimare la probabilità che appartenga a ciascuna delle classi:
@@ -81,16 +81,16 @@ I parametri del modello non sono più un vettore ma una matrice, in cui la colon
 \[
 \vartheta =
 \begin{bmatrix}
-\vartheta_0^{(0)} & \vartheta_0^{(1)} & \cdots & \vartheta_0^{(K-1)} \\
-\vartheta_1^{(0)} & \vartheta_1^{(1)} & \cdots & \vartheta_1^{(K-1)} \\
+\vartheta^{(00)} & \vartheta^{(01)} & \cdots & \vartheta^{(0,K-1)} \\
+\vartheta^{(10)} & \vartheta^{(11)} & \cdots & \vartheta^{(1,K-1)} \\
 \vdots & \vdots & \ddots & \vdots \\
-\vartheta_n^{(0)} & \vartheta_n^{(1)} & \cdots & \vartheta_n^{(K-1)}
+\vartheta^{(n0)} & \vartheta^{(n1)} & \cdots & \vartheta^{(n,K-1)}
 \end{bmatrix}
 \in \mathbb{R}^{(n+1) \times K}.
 \]
 
 \subsection{Funzione di costo e learning}
-Anche il softmax usa la cross-entropy loss, che confronta il vettore one-hot dell'etichetta con le probabilità uscite dal modello. Per scriverla definiamo la \textbf{funzione indicatrice}:
+Anche la softmax usa la cross-entropy loss, una funzione di loss che confronta il vettore one-hot dell'etichetta con le probabilità uscite dal modello. Per scriverla definiamo la \textbf{funzione indicatrice}:
 \[
 \mathbf{1}\{\text{proposizione}\} =
 \begin{cases}
@@ -98,7 +98,7 @@ Anche il softmax usa la cross-entropy loss, che confronta il vettore one-hot del
 0 & \text{se la proposizione è falsa}
 \end{cases}
 \]
-La funzione di costo del softmax è quindi:
+La funzione di loss del softmax è quindi:
 \[
 J(\vartheta) = -\frac{1}{m}\left[\sum_{i=1}^{m}\sum_{c=0}^{K-1}\mathbf{1}\{y^{(i)} = c\}\log h_\vartheta^{(c)}(x^{(i)})\right] + \underbrace{\frac{\lambda}{2m}\sum_{c=0}^{K-1}\sum_{j=1}^{n}\big(\vartheta_j^{(c)}\big)^2}_{\text{regolarizzazione}}
 \]
@@ -197,8 +197,30 @@ Il modello assegna alla classe corretta una probabilità di appena $0.03$, per c
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.85\textwidth]{images/neural-net.pdf}
-\caption{Struttura ``standard'' di una rete neurale per la classificazione: dopo l'input e gli hidden layer, gli ultimi blocchi (modello lineare, logit e normalizzazione) sono esattamente un softmax, che produce le probabilità $P_\vartheta(y = k \mid x)$ su cui viene calcolata la loss.}
+\begin{tikzpicture}[>=Stealth, font=\scriptsize,
+  blocco/.style={draw, minimum width=1.1cm, minimum height=2.8cm, align=center},
+  softmax/.style={blocco, draw=Accent, fill=Accent!10}]
+  \node[blocco] (in) at (0,0) {Input};
+  \draw[red!70!black, fill=red!8] (1.9,1.8) -- (3.5,1.3) -- (3.5,-1.3) -- (1.9,-1.8) -- cycle;
+  \node[align=center] at (2.7,0) {Hidden\\layers};
+  \node[softmax] (lin) at (5.2,0) {Linear};
+  \node[softmax] (logit) at (6.7,0) {Logit};
+  \node[softmax] (norm) at (8.2,0) {};
+  \node[rotate=90] at (norm) {Normalization};
+  \node[blocco, draw=TextGray] (loss) at (12.35,0) {Loss};
+  \foreach \a in {-0.8,0,0.8} \foreach \b in {-0.8,0,0.8} {
+    \draw[TextGray] (0.55,\a) -- (1.9,\b);
+    \draw[TextGray] (3.5,\a) -- (4.65,\b);
+  }
+  \draw[->] (lin) -- (logit);
+  \draw[->] (logit) -- (norm);
+  \foreach \yy/\k in {1.1/0, 0.45/1, -1.1/K-1}
+    \draw[->] (8.75,\yy) -- (11.8,\yy) node[midway, above] {$P_\vartheta(y = \k \mid x)$};
+  \node at (10.275,-0.15) {$\vdots$};
+  \draw[decorate, decoration={brace, amplitude=5pt, mirror}, Accent]
+    (4.65,-1.6) -- (8.75,-1.6) node[midway, below=6pt] {Softmax};
+\end{tikzpicture}
+\caption{Struttura ``standard'' di una rete neurale per la classificazione: dopo l'input e gli hidden layer (in rosso), gli ultimi blocchi (modello lineare, logit e normalizzazione, in verde petrolio) sono esattamente un softmax, che produce le probabilità $P_\vartheta(y = k \mid x)$ su cui viene calcolata la loss.}
 \label{fig:nn-standard}
 \end{figure}
 
@@ -236,8 +258,44 @@ Un modello lineare come il softmax produce sempre decision boundary lineari: fun
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.75\textwidth]{images/non_linear_SVM.png}
-\caption{Dati non linearmente separabili nello spazio di input bidimensionale (a sinistra): due classi disposte a cerchi concentrici. Applicando una trasformazione $\phi$ che aggiunge una dimensione (a destra), le due classi diventano separabili da un piano nello spazio delle feature.}
+\begin{tikzpicture}[>=Stealth, font=\scriptsize]
+  % spazio di input: classe esterna su un anello di raggio 1, classe interna entro raggio 0.4
+  \begin{scope}[scale=1.3]
+    \draw[->, TextGray] (-1.35,0) -- (1.45,0) node[right] {$x_1$};
+    \draw[->, TextGray] (0,-1.35) -- (0,1.45) node[above] {$x_2$};
+    \foreach \i in {1,...,60} {
+      \pgfmathsetmacro\a{6*\i}
+      \pgfmathsetmacro\r{1+0.08*sin(137*\i)}
+      \fill[Accent] (\a:\r) circle (1.2pt);
+    }
+    \foreach \i in {1,...,40} {
+      \pgfmathsetmacro\a{9*\i+4}
+      \pgfmathsetmacro\r{0.12+0.28*abs(sin(97*\i))}
+      \fill[ObsColor] (\a:\r) circle (1.2pt);
+    }
+    \node at (0,1.95) {spazio di input};
+  \end{scope}
+  \draw[->, thick] (2.6,0) -- (3.8,0) node[midway, above] {$\phi$};
+  % spazio delle feature: la terza coordinata è x_1^2 + x_2^2
+  \begin{scope}[shift={(6.3,-0.9)}, x={(1.1cm,-0.35cm)}, y={(0.75cm,0.45cm)}, z={(0cm,1.3cm)}]
+    \draw[->, TextGray] (-1.4,0,0) -- (1.5,0,0) node[right] {$x_1$};
+    \draw[->, TextGray] (0,-1.4,0) -- (0,1.9,0) node[right] {$x_2$};
+    \draw[->, TextGray] (0,0,0) -- (0,0,1.75) node[right] {$x_1^2 + x_2^2$};
+    \foreach \i in {1,...,40} {
+      \pgfmathsetmacro\a{9*\i+4}
+      \pgfmathsetmacro\r{0.12+0.28*abs(sin(97*\i))}
+      \fill[ObsColor] ({\r*cos(\a)},{\r*sin(\a)},{\r*\r}) circle (1.2pt);
+    }
+    \filldraw[TextGray, fill opacity=0.25] (-1.3,-1.3,0.5) -- (1.3,-1.3,0.5) -- (1.3,1.3,0.5) -- (-1.3,1.3,0.5) -- cycle;
+    \foreach \i in {1,...,60} {
+      \pgfmathsetmacro\a{6*\i}
+      \pgfmathsetmacro\r{1+0.08*sin(137*\i)}
+      \fill[Accent] ({\r*cos(\a)},{\r*sin(\a)},{\r*\r}) circle (1.2pt);
+    }
+  \end{scope}
+  \node at (6.3,2.535) {spazio delle feature};
+\end{tikzpicture}
+\caption{Dati non linearmente separabili nello spazio di input bidimensionale (a sinistra): due classi disposte a cerchi concentrici. Applicando la trasformazione $\phi(x) = (x_1,\ x_2,\ x_1^2 + x_2^2)$, che aggiunge una dimensione (a destra), i punti della classe interna restano in basso e quelli della classe esterna salgono, per cui le due classi diventano separabili da un piano nello spazio delle feature.}
 \label{fig:kernel}
 \end{figure}
 
@@ -248,7 +306,19 @@ La prima rete neurale studiata fu il \textbf{percettrone} di Rosenblatt, ovvero 
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.5\textwidth]{images/percettrone.pdf}
+\begin{tikzpicture}[>=Stealth, font=\scriptsize,
+  neuron/.style={draw, circle, minimum size=8mm, inner sep=0pt},
+  peso/.style={fill=white, inner sep=1pt}]
+  \node[neuron] (x0) at (0,1.3) {$1$};
+  \node[neuron] (x1) at (0,0.1) {$x_1$};
+  \node at (0,-0.85) {$\vdots$};
+  \node[neuron] (xd) at (0,-1.7) {$x_d$};
+  \node[neuron, draw=Accent, thick, minimum size=11mm, font=\normalsize] (s) at (3.2,0) {$\Sigma$};
+  \draw[->, TextGray] (x0) -- (s) node[peso, pos=0.45] {$\vartheta_0$};
+  \draw[->, TextGray] (x1) -- (s) node[peso, pos=0.45] {$\vartheta_1$};
+  \draw[->, TextGray] (xd) -- (s) node[peso, pos=0.45] {$\vartheta_d$};
+  \draw[->] (s) -- ++(1.4,0) node[right] {$y \in \{0, 1\}$};
+\end{tikzpicture}
 \caption{Il percettrone di Rosenblatt: le feature $x_1, \dots, x_d$ e il bias $x_0 = 1$ vengono pesati dai parametri $\vartheta_0, \dots, \vartheta_d$ e sommati; l'uscita è binaria, $y \in \{0, 1\}$.}
 \label{fig:percettrone}
 \end{figure}
@@ -256,7 +326,7 @@ La prima rete neurale studiata fu il \textbf{percettrone} di Rosenblatt, ovvero 
 \subsection{Multi-Layer Perceptron}
 Il \textbf{Multi-Layer Perceptron} (MLP) nasce da due motivazioni:
 \begin{enumerate}
-    \item Dobbiamo adattare il modello a dati che vivono in uno spazio non lineare, come nel problema dello XOR.
+    \item Dobbiamo adattare il modello a dati che vivono in uno spazio non lineare, come nel problema dello XOR\footnote{Il problema dello XOR non può essere risolto da un singolo percettrone, poiché i dati non sono linearmente separabili.}.
     \item Dato un insieme di dati (ad esempio immagini o documenti di testo), dobbiamo imparare una buona rappresentazione di essi, e non usarne una costruita a mano.
 \end{enumerate}
 
@@ -264,8 +334,29 @@ Un MLP è organizzato a strati: un \textbf{input layer}, uno o più \textbf{hidd
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.75\textwidth]{images/NeuralNet1pdf.pdf}
-\caption{Un Multi-Layer Perceptron con un input layer (in bianco, $a_i^{(1)} = x_i$), un hidden layer con $k$ neuroni (in rosso) e un output layer con un solo neurone (in verde) che restituisce $h_\vartheta(x)$. Le unità $a_0^{(1)}$ e $a_0^{(2)}$ sono i bias, sempre pari a 1; i pesi $\vartheta_{ji}^{(l)}$ sono riportati sugli archi.}
+\begin{tikzpicture}[>=Stealth, font=\scriptsize,
+  neuron/.style={draw, circle, minimum size=9mm, inner sep=0pt},
+  peso/.style={fill=white, inner sep=0.5pt, font=\tiny}]
+  \node[neuron] (i0) at (0,2.8) {$1$};
+  \node[neuron] (i1) at (0,0.8) {$x_1$};
+  \node at (0,-0.4) {$\vdots$};
+  \node[neuron] (in) at (0,-1.8) {$x_n$};
+  \node[neuron, draw=red!70!black, fill=red!8] (h0) at (5,2.8) {$1$};
+  \node[neuron, draw=red!70!black, fill=red!8] (h1) at (5,0.8) {$a_1^{(2)}$};
+  \node at (5,-0.4) {$\vdots$};
+  \node[neuron, draw=red!70!black, fill=red!8] (hk) at (5,-1.8) {$a_k^{(2)}$};
+  \node[neuron, draw=Accent, fill=Accent!10] (o) at (8.4,0.8) {$a_1^{(3)}$};
+  \draw[->] (o) -- ++(1.2,0) node[right] {$h_\vartheta(x)$};
+  \foreach \i/\ii in {i0/0, i1/1, in/n} {
+    \draw[->, TextGray] (\i) -- (h1) node[peso, pos=0.2] {$\vartheta_{1\ii}^{(1)}$};
+    \draw[->, TextGray] (\i) -- (hk) node[peso, pos=0.26] {$\vartheta_{k\ii}^{(1)}$};
+  }
+  \foreach \h/\hh in {h0/0, h1/1, hk/k}
+    \draw[->, TextGray] (\h) -- (o) node[peso, pos=0.5] {$\vartheta_{1\hh}^{(2)}$};
+  \foreach \xx/\nome in {0/Input layer, 5/Hidden layer, 8.4/Output layer}
+    \node[TextGray] at (\xx,-2.8) {\nome};
+\end{tikzpicture}
+\caption{Un Multi-Layer Perceptron con un input layer ($a_i^{(1)} = x_i$), un hidden layer con $k$ neuroni (in rosso) e un output layer con un solo neurone (in verde petrolio) che restituisce $h_\vartheta(x)$. I nodi con valore 1 sono i bias $a_0^{(1)}$ e $a_0^{(2)}$, che non ricevono archi dal layer precedente; i pesi $\vartheta_{ji}^{(l)}$ sono riportati sugli archi.}
 \label{fig:mlp}
 \end{figure}
 
@@ -302,8 +393,26 @@ Una rete neurale per la classificazione è composta da due parti (figura~\ref{fi
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.7\textwidth]{images/NeuralNet2pdf.pdf}
-\caption{Le due parti di una rete neurale: il riquadro viola evidenzia la trasformazione appresa dell'input $x$ nelle feature $a^{(2)}$, mentre il riquadro arancione evidenzia il classificatore (softmax o regressione logistica) che usa le feature apprese.}
+\begin{tikzpicture}[>=Stealth, font=\scriptsize,
+  neuron/.style={draw, circle, minimum size=9mm, inner sep=0pt}]
+  \node[neuron] (i0) at (0,2.8) {$1$};
+  \node[neuron] (i1) at (0,0.8) {$x_1$};
+  \node at (0,-0.4) {$\vdots$};
+  \node[neuron] (in) at (0,-1.8) {$x_n$};
+  \node[neuron, draw=red!70!black, fill=red!8] (h0) at (5,2.8) {$1$};
+  \node[neuron, draw=red!70!black, fill=red!8] (h1) at (5,0.8) {$a_1^{(2)}$};
+  \node at (5,-0.4) {$\vdots$};
+  \node[neuron, draw=red!70!black, fill=red!8] (hk) at (5,-1.8) {$a_k^{(2)}$};
+  \node[neuron, draw=Accent, fill=Accent!10] (o) at (8.4,0.8) {$a_1^{(3)}$};
+  \draw[->] (o) -- ++(1.2,0) node[right] {$h_\vartheta(x)$};
+  \foreach \i in {i0, i1, in} \foreach \h in {h1, hk} \draw[->, TextGray] (\i) -- (\h);
+  \foreach \h in {h0, h1, hk} \draw[->, TextGray] (\h) -- (o);
+  \draw[FigColor, very thick, rounded corners=4pt] (-0.75,-2.6) rectangle (5.75,3.75);
+  \draw[ObsColor, very thick, rounded corners=4pt] (4.15,-2.9) rectangle (9.2,3.45);
+  \node[FigColor, anchor=south west] at (-0.75,3.75) {feature learning};
+  \node[ObsColor, anchor=north east] at (9.2,-2.9) {classificatore};
+\end{tikzpicture}
+\caption{Le due parti di una rete neurale: il riquadro viola evidenzia la trasformazione appresa dell'input $x$ nelle feature $a^{(2)}$, mentre il riquadro ocra evidenzia il classificatore (softmax o regressione logistica) che usa le feature apprese.}
 \label{fig:nn-parti}
 \end{figure}
 
@@ -328,8 +437,47 @@ Softplus & $f(x) = \log(1 + e^{x})$ & $f'(x) = \dfrac{1}{1 + e^{-x}}$ \\
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.8\textwidth]{images/activation-functions.png}
-\caption{Le funzioni di attivazione più usate (in rosso) e le relative derivate (in blu): sigmoide (in alto a sinistra), tangente iperbolica (in alto a destra), ReLU (in basso a sinistra) e softplus (in basso a destra). Si noti come la derivata della softplus sia proprio la sigmoide.}
+\begin{tikzpicture}[>=Stealth, font=\scriptsize, x=0.45cm, y=1cm,
+  f/.style={thick, Accent}, df/.style={thick, red!70!black}]
+  % \assi{y minima}{y massima}{titolo}{distanza del titolo}: assi del singolo pannello, con le tacche in -4 e 4
+  \def\assi#1#2#3#4{%
+    \draw[->, TextGray] (-4.3,0) -- (4.6,0);
+    \draw[->, TextGray] (0,#1) -- (0,#2+0.15);
+    \foreach \t in {-4,4} \draw[TextGray] (\t,0.04) -- (\t,-0.04) node[below] {$\t$};
+    \node at (0,#2+#4) {#3};
+  }
+  \begin{scope}[yscale=2]
+    \assi{0}{1}{Sigmoide}{0.22}
+    \draw[TextGray] (0.12,1) -- (-0.12,1) node[left] {$1$};
+    \draw[f, domain=-4:4, samples=60] plot (\x, {1/(1+exp(-\x))}) node[right] {$f$};
+    \draw[df, domain=-4:4, samples=60] plot (\x, {exp(-\x)/(1+exp(-\x))^2});
+    \node[red!70!black, anchor=south west] at (0.15,0.25) {$f'$};
+  \end{scope}
+  \begin{scope}[shift={(15,1)}]
+    \assi{-1}{1}{Tangente iperbolica}{0.44}
+    \draw[TextGray] (0.12,1) -- (-0.12,1) node[left] {$1$};
+    \draw[TextGray] (0.12,-1) -- (-0.12,-1) node[right=3pt] {$-1$};
+    \draw[f, domain=-4:4, samples=60] plot (\x, {tanh(\x)}) node[right] {$f$};
+    \draw[df, domain=-4:4, samples=80] plot (\x, {1-tanh(\x)^2});
+    \node[red!70!black, anchor=south east] at (-1.1,0.5) {$f'$};
+  \end{scope}
+  \begin{scope}[shift={(0,-4)}]
+    \assi{0}{2}{ReLU}{0.44}
+    \draw[TextGray] (0.12,1) -- (-0.12,1) node[left] {$1$};
+    \draw[f] (-4,0) -- (0,0) -- (2,2) node[right] {$f$};
+    \draw[df] (-4,0) -- (0,0);
+    \draw[df] (0,1) -- (4,1);
+    \node[red!70!black, above] at (3,1) {$f'$};
+  \end{scope}
+  \begin{scope}[shift={(15,-4)}]
+    \assi{0}{2}{Softplus}{0.44}
+    \draw[TextGray] (0.12,1) -- (-0.12,1) node[left] {$1$};
+    \draw[f, domain=-4:1.85, samples=60] plot (\x, {ln(1+exp(\x))}) node[right] {$f$};
+    \draw[df, domain=-4:4, samples=60] plot (\x, {1/(1+exp(-\x))});
+    \node[red!70!black, above] at (3,1) {$f'$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Le funzioni di attivazione più usate (in verde petrolio) e le relative derivate (in rosso): sigmoide (in alto a sinistra), tangente iperbolica (in alto a destra), ReLU (in basso a sinistra) e softplus (in basso a destra). Si noti come la derivata della softplus sia proprio la sigmoide.}
 \label{fig:attivazioni}
 \end{figure}
 
@@ -355,8 +503,21 @@ Le reti neurali permettono di addestrare ipotesi complesse e non lineari sullo s
 
 \begin{figure}[htbp]
 \centering
-\includegraphics[width=0.6\textwidth]{images/linear-reg-neuralnet.pdf}
-\caption{Struttura di una rete neurale per la regressione: dopo gli hidden layer l'ultimo blocco è un modello lineare, la cui uscita viene confrontata con il target tramite la MSE loss.}
+\begin{tikzpicture}[>=Stealth, font=\scriptsize,
+  blocco/.style={draw, minimum width=1.1cm, minimum height=2.4cm, align=center}]
+  \node[blocco] (in) at (0,0) {Input};
+  \draw[red!70!black, fill=red!8] (1.9,1.6) -- (3.5,1.1) -- (3.5,-1.1) -- (1.9,-1.6) -- cycle;
+  \node[align=center] at (2.7,0) {Hidden\\layers};
+  \node[blocco, draw=Accent, fill=Accent!10] (lin) at (5.2,0) {Linear};
+  \node[blocco, draw=TextGray] (loss) at (7.4,0) {MSE\\loss};
+  \foreach \a in {-0.8,0,0.8} \foreach \b in {-0.8,0,0.8} {
+    \draw[TextGray] (0.55,\a) -- (1.9,\b);
+    \draw[TextGray] (3.5,\a) -- (4.65,\b);
+  }
+  \draw[->] (lin) -- (loss);
+  \draw[->] (7.4,-2.1) node[below] {$y$} -- (loss);
+\end{tikzpicture}
+\caption{Struttura di una rete neurale per la regressione: dopo gli hidden layer (in rosso) l'ultimo blocco è un modello lineare (in verde petrolio), la cui uscita viene confrontata con il target $y$ tramite la MSE loss.}
 \label{fig:nn-regressione}
 \end{figure}
 
@@ -395,6 +556,6 @@ Il materiale visto in questo capitolo comprende:
 \begin{itemize}
     \item Materiale visto a lezione (13 ottobre 2026).
     \item Slide del corso \emph{Softmax -- Generalization of Logistic Regression} e \emph{Neural Network -- Multi-Layer Perceptron \& Deep Learning}.
-    \item Riassunto dei capitoli 2, 4 e 6 delle dispense di \emph{Machine Learning}, da cui sono tratte anche tutte le figure di questo capitolo: \url{https://github.com/emanuelegaliano/Machine-Learning}.
+    \item Riassunto dei capitoli 2, 4 e 6 delle dispense di \emph{Machine Learning}, da cui è tratta anche la figura~\ref{fig:softmax-nn}: \url{https://github.com/emanuelegaliano/Machine-Learning}.
     \item Teorema di approssimazione universale dal libro \citetitle{Goodfellow-et-al-2016} \cite{Goodfellow-et-al-2016}, sezione 6.4.1.
 \end{itemize}
