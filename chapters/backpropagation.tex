@@ -350,7 +350,7 @@ In entrambi i casi l'obiettivo è minimizzare $J(\vartheta)$ con la discesa del 
 \]
 
 \subsection{La rete estesa}
-Per calcolare queste derivate con la backpropagation, la funzione di costo deve far parte del grafo. Si costruisce quindi una rete più grande.
+Nella realtà, diversamente da come visto fin'ora, la rete non viene valutata su un singolo esempio, ma su tutti gli esempi del training set e si vuole calcolare l'errore complessivo rispetto alla loss function. Per questo motivo si introduce il concetto di \textbf{rete estesa}.
 
 \begin{definizione}[Rete estesa]
 La \textbf{rete estesa} (extended network) è la rete che include la funzione di loss ed è estesa a tutti gli esempi del training set, che sono noti in anticipo.
@@ -398,22 +398,20 @@ Gli input e le etichette sono fissati, per cui $E$ è \textbf{una funzione dei s
   \draw (Em) -| (S);
   \draw (S) -- ++(0.8,0) node[right, font=\small] {$E$};
 \end{tikzpicture}
-\caption{La rete estesa. La rete viene replicata per ogni esempio $x^{(i)}$ del training set (tutte le copie condividono i pesi $\vartheta$). Dopo i $K$ neuroni di output si calcolano gli errori $\frac{1}{2}(o_k^{(i)} - y_k^{(i)})^2$, che vengono sommati prima nell'errore $E_i$ del singolo esempio e poi nell'errore complessivo $E$. Il risultato è una funzione dei soli parametri della rete.}
+\caption{La rete estesa viene replicata per ogni esempio $x^{(i)}$ del training set (tutte le copie condividono i pesi $\vartheta$). Dopo i $K$ neuroni di output si calcolano con una funzione di loss, per esempio la MSE (come figura): $\frac{1}{2}(o_k^{(i)} - y_k^{(i)})^2$, che vengono sommati prima nell'errore $E_i$ del singolo esempio e poi nell'errore complessivo $E$. Il risultato è una funzione che dipende dai soli parametri della rete.}
 \label{fig:rete-estesa}
 \end{figure}
 
 \subsection{Il calcolo nel singolo nodo}
-Ogni nodo della rete estesa esegue un calcolo \textbf{locale}. Consideriamo un nodo con primitiva $F$ che riceve due input $x_1$ e $x_2$ lungo archi di peso $w_1$ e $w_2$ (figura~\ref{fig:nodo-locale}, a sinistra). Nel forward pass il nodo restituisce $z = F(w_1x_1, w_2x_2)$. Inoltre memorizza nella metà sinistra le derivate parziali di $F$ rispetto a ciascun input\footnote{Quando la primitiva ha più variabili, la metà sinistra del B-diagram contiene una derivata parziale per ogni input, e non più una sola derivata come nei casi visti finora.}. Nel backward pass arriva da destra il gradiente $\frac{\partial L}{\partial z}$, e il nodo trasmette verso ogni input:
+Per la discesa del gradiente ci servono le derivate dell'errore rispetto ai \textbf{pesi} $\vartheta_{ji}^{(l)}$. Il backward pass, però, finora ci ha dato le derivate rispetto agli input dei nodi. Vediamo come passare dalle une alle altre, partendo dal calcolo che esegue ogni singolo nodo.
+
+Ogni nodo della rete estesa esegue un calcolo \textbf{locale}, ovvero usa solo i valori che riceve dai nodi vicini. Consideriamo un nodo con primitiva $F$ che riceve due input $x_1$ e $x_2$ lungo archi di peso $w_1$ e $w_2$ (figura~\ref{fig:nodo-locale}, a sinistra). Nel forward pass il nodo restituisce $z = F(w_1x_1, w_2x_2)$. Inoltre memorizza nella metà sinistra le derivate parziali di $F$ rispetto a ciascun input\footnote{Quando la primitiva ha più variabili, la metà sinistra del B-diagram contiene una derivata parziale per ogni input, e non più una sola derivata come nei casi visti finora.}.
+
+Nel backward pass arriva da destra il gradiente $\frac{\partial L}{\partial z}$, dove $L$ è una generica loss (nella rete estesa sarà l'errore $E$). Il nodo trasmette verso ogni input:
 \[
 \frac{\partial L}{\partial x_1} = \frac{\partial L}{\partial z}\,\frac{\partial F}{\partial x_1}\,w_1, \qquad \frac{\partial L}{\partial x_2} = \frac{\partial L}{\partial z}\,\frac{\partial F}{\partial x_2}\,w_2
 \]
 dove $\frac{\partial F}{\partial x_1}$ indica la derivata parziale di $F$ rispetto al suo primo argomento. Sono esattamente i casi 1 e 3 visti prima: si moltiplica per la derivata memorizzata e per il peso dell'arco.
-
-Torniamo alla rete estesa. Vogliamo calcolare, per ogni parametro $\vartheta_{ji}^{(l)}$, la derivata
-\[
-\frac{\partial E}{\partial \vartheta_{ji}^{(l)}}
-\]
-dove $l$ è il layer e il parametro collega il nodo $i$ del layer $l$ al nodo $j$ del layer $l+1$. Indichiamo con $o_i^{(l)}$ l'output del nodo $i$. L'informazione che arriva al nodo $j$ lungo questo arco è $o_i^{(l)}\vartheta_{ji}^{(l)}$, per cui il nodo $j$ calcola nel backward pass la derivata $\frac{\partial E}{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}}$ (figura~\ref{fig:nodo-locale}, a destra).
 
 \begin{figure}[htbp]
 \centering
@@ -433,45 +431,50 @@ dove $l$ è il layer e il parametro collega il nodo $i$ del layer $l$ al nodo $j
   \node[bwd, anchor=east] at (-0.4,0.6) {$\dfrac{\partial L}{\partial x_1}$};
   \node[bwd, anchor=east] at (-0.4,-0.6) {$\dfrac{\partial L}{\partial x_2}$};
 \end{tikzpicture}
-\hspace{0.4cm}
+\hspace{0.6cm}
 \begin{tikzpicture}[>=Stealth, font=\scriptsize]
-  % nodo j della rete estesa
-  \draw[thick, rounded corners=14pt] (0,-1.2) rectangle (3,1.2);
-  \draw[thick] (1.5,-1.2) -- (1.5,1.2);
-  \draw[thick] (0,0) -- (1.5,0);
-  \node[bwd] at (0.75,0.55) {$\dfrac{\partial E}{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}}$};
-  \node[bwd] at (0.75,-0.55) {$\dfrac{\partial E}{\partial\, o_k^{(l)}\vartheta_{jk}^{(l)}}$};
-  \node[font=\large] at (2.25,0) {$f$};
-  \node[draw, circle, inner sep=1pt] (oi) at (-1.6,1.3) {$o_i^{(l)}$};
-  \node[draw, circle, inner sep=1pt] (ok) at (-1.6,-1.3) {$o_k^{(l)}$};
-  \draw (oi) -- node[above, sloped, fwd] {$\vartheta_{ji}^{(l)}$} (0,0.6);
-  \draw (ok) -- node[below, sloped, fwd] {$\vartheta_{jk}^{(l)}$} (0,-0.6);
-  \draw (3,0) -- (3.8,0) node[right, font=\small] {$\cdots\ E$};
-  \node[TextGray] at (1.5,-1.55) {nodo $j$ (layer $l+1$)};
+  % arco i -> j della rete estesa
+  \node[draw, circle, inner sep=1pt, font=\small] (oi) at (0,0) {$o_i^{(l)}$};
+  \node[bnode, minimum height=12mm, font=\normalsize] (j) at (3.4,0) {$f'$ \nodepart{two} $f$};
+  \draw (oi) -- node[above, fwd] {$o_i^{(l)}\vartheta_{ji}^{(l)}$} node[below, bwd] {$\tilde{\delta}_{ji}^{(l)}$} (j.west);
+  \draw (j.east) -- ++(0.8,0) node[right, font=\small] {$\cdots\ E$};
+  \node[TextGray, align=center] at (0,-1.1) {nodo $i$\\(layer $l$)};
+  \node[TextGray, align=center] at (3.4,-1.1) {nodo $j$\\(layer $l+1$)};
+  \node[font=\small] at (1.7,1.25) {$\dfrac{\partial E}{\partial \vartheta_{ji}^{(l)}} = {\color{Accent}o_i^{(l)}}\,{\color{red!70!black}\tilde{\delta}_{ji}^{(l)}}$};
 \end{tikzpicture}
-\caption{A sinistra, il calcolo locale in un nodo con primitiva $F$ e due input pesati: in verde petrolio i valori del forward pass, in rosso i gradienti del backward pass. A destra, il nodo $j$ della rete estesa: gli arrivano gli output $o_i^{(l)}$ e $o_k^{(l)}$ del layer precedente, moltiplicati per i pesi, e nel backward pass calcola la derivata dell'errore $E$ rispetto a ciascuna di queste informazioni.}
+\caption{A sinistra, il calcolo locale in un nodo con primitiva $F$ e due input pesati: in verde petrolio i valori del forward pass e le derivate memorizzate, in rosso i gradienti del backward pass. A destra, l'arco della rete estesa con peso $\vartheta_{ji}^{(l)}$. Nel forward pass porta $o_i^{(l)}\vartheta_{ji}^{(l)}$ al nodo $j$, che ha primitiva $f$ e derivata $f'$. Nel backward pass gli arriva il gradiente $\tilde{\delta}_{ji}^{(l)}$. Il gradiente del peso è il prodotto dei due valori: $o_i^{(l)}\tilde{\delta}_{ji}^{(l)}$.}
 \label{fig:nodo-locale}
 \end{figure}
 
+In questo modo otteniamo le derivate rispetto agli input $x_1$ e $x_2$, ma a noi servono quelle rispetto ai pesi. Torniamo quindi alla rete estesa e consideriamo il parametro $\vartheta_{ji}^{(l)}$, che collega il nodo $i$ del layer $l$ al nodo $j$ del layer $l+1$ (figura~\ref{fig:nodo-locale}, a destra). Indichiamo con $o_i^{(l)}$ l'output del nodo $i$ e con $f$ la primitiva del nodo $j$ (in un MLP, la somma pesata dei suoi input seguita dall'attivazione).
+
+Lungo l'arco, il peso compare solo nel prodotto $o_i^{(l)}\vartheta_{ji}^{(l)}$, ovvero nel valore che arriva al nodo $j$. La derivata dell'errore rispetto a questo valore ce la dà già il backward pass: è il gradiente che arriva all'ingresso del nodo $j$, prima che l'arco lo moltiplichi per il peso. Lo chiamiamo \textbf{errore propagato all'indietro} (backpropagated error) fino al nodo $j$:
+\[
+\tilde{\delta}_{ji}^{(l)} = \frac{\partial E}{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}}.
+\]
+
 Il valore $o_i^{(l)}$ è già stato calcolato durante il forward pass, quindi nel backward pass è una \textbf{costante}. Per la chain rule possiamo scrivere:
 \[
-\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = \frac{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}}{\partial \vartheta_{ji}^{(l)}}\,\frac{\partial E}{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}} = o_i^{(l)}\,\tilde{\delta}_{ji}^{(l)}
+\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = \frac{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}}{\partial \vartheta_{ji}^{(l)}}\,\frac{\partial E}{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}} = o_i^{(l)}\,\tilde{\delta}_{ji}^{(l)}.
 \]
-dove $\tilde{\delta}_{ji}^{(l)} = \frac{\partial E}{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}}$ è l'\textbf{errore propagato all'indietro} (backpropagated error) fino al nodo $j$. Ogni nodo, quindi, durante il training conserva:
-\begin{itemize}
-    \item $f$ e $f'$: la funzione primitiva e la sua derivata, calcolate sull'input $o_i^{(l)}\vartheta_{ji}^{(l)}$.
-    \item $a_{ji}$: il valore di $f$ calcolato nel forward pass.
-    \item $v_{ji}$: il valore di $f'$ calcolato nel forward pass.
-    \item $\tilde{\delta}_{ji}^{(l)}$: il risultato cumulativo del backward pass, ovvero la derivata dell'errore rispetto a $o_i^{(l)}\vartheta_{ji}^{(l)}$.
-\end{itemize}
-Ne consegue che, per ogni nodo, il gradiente dell'errore rispetto al parametro associato si calcola in modo molto semplice, e si può usare direttamente nella discesa del gradiente:
+In altre parole, \textbf{il gradiente di un peso è il valore che entra nell'arco nel forward pass, moltiplicato per il gradiente che arriva in fondo all'arco nel backward pass}.
+
+È il comportamento della mul gate (figura~\ref{fig:porte}). L'arco calcola il prodotto $o_i^{(l)}\cdot\vartheta_{ji}^{(l)}$, quindi verso il peso il gradiente viene moltiplicato per l'altro input, $o_i^{(l)}$. Verso il nodo $i$ viene invece moltiplicato per $\vartheta_{ji}^{(l)}$, ed è il caso 3 che conosciamo già.
+
+Ad esempio, supponiamo che nel forward pass il nodo $i$ restituisca $o_i^{(l)} = 0.5$ e che nel backward pass al nodo $j$ arrivi $\tilde{\delta}_{ji}^{(l)} = -0.2$. La derivata vale allora $0.5 \cdot (-0.2) = -0.1$: aumentando il peso l'errore diminuisce, quindi la discesa del gradiente aumenterà il peso.
+
+Ne consegue che il gradiente di ogni peso si calcola in modo molto semplice, e si può usare direttamente nella discesa del gradiente:
 \[
-\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = o_i^{(l)}\,\tilde{\delta}_{ji}^{(l)} \qquad \Longrightarrow \qquad \Delta\vartheta_{ji}^{(l)} = -\alpha\, o_i^{(l)}\,\tilde{\delta}_{ji}^{(l)}.
+\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = o_i^{(l)}\,\tilde{\delta}_{ji}^{(l)} \qquad \Longrightarrow \qquad \Delta\vartheta_{ji}^{(l)} = -\alpha\, o_i^{(l)}\,\tilde{\delta}_{ji}^{(l)}
 \]
-Questo si può fare per ogni parametro della rete.
+dove $\alpha$ è il learning rate. Questo si può fare per ogni parametro della rete. In pratica, durante il training ogni nodo $j$ conserva i valori di $f$ e $f'$ calcolati nel forward pass e il gradiente $\tilde{\delta}_{ji}^{(l)}$ calcolato nel backward pass, mentre $o_i^{(l)}$ si trova nel nodo $i$. Basta quindi un forward pass e un backward pass per avere tutte le derivate.
 
 \begin{osservazione}
-In una rete multistrato il nodo $j$ prima somma i propri input e poi applica l'attivazione. La derivata della somma rispetto a ciascun input vale 1, per cui $\tilde{\delta}_{ji}^{(l)}$ è uguale per tutti gli archi che entrano nel nodo $j$: dipende solo da $j$ e non da $i$. Per questo motivo, da qui in avanti, scriveremo un solo errore per nodo, $\delta_j^{(l+1)}$, e la formula diventa $\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = a_i^{(l)}\delta_j^{(l+1)}$, dove $a_i^{(l)} = o_i^{(l)}$ è l'attivazione del nodo $i$.
+In una rete multistrato il nodo $j$ prima somma i propri input e poi applica l'attivazione. La derivata della somma rispetto a ciascun input vale 1, per cui $\tilde{\delta}_{ji}^{(l)}$ è uguale per tutti gli archi che entrano nel nodo $j$: dipende solo da $j$ e non da $i$. Per questo motivo, da qui in avanti, scriveremo un solo errore per nodo, $\delta_j^{(l+1)}$, e la formula diventa:
+\[
+\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = a_i^{(l)}\,\delta_j^{(l+1)}
+\]
+dove $a_i^{(l)} = o_i^{(l)}$ è l'attivazione del nodo $i$, con la stessa notazione del capitolo~\ref{ch:ripasso}.
 \end{osservazione}
 
 \subsection{L'ultimo layer: softmax e cross-entropy}
