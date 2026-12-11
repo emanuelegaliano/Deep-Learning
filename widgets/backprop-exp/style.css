@@ -1,0 +1,14 @@
+.w-bpex .edge { stroke: var(--ink-soft); stroke-width: 1.4; transition: stroke calc(0.3s / var(--speed, 1)), stroke-width calc(0.3s / var(--speed, 1)); }
+.w-bpex .edge.lit { stroke: var(--accent); stroke-width: 3; }
+.w-bpex.backward .edge.lit { stroke: var(--hot); }
+.w-bpex .box { fill: var(--surface); stroke: var(--ink-soft); stroke-width: 1.5; transition: fill calc(0.3s / var(--speed, 1)), stroke calc(0.3s / var(--speed, 1)); }
+.w-bpex .bnode.active .box { fill: color-mix(in oklab, var(--accent-soft) 22%, var(--surface)); stroke: var(--accent); stroke-width: 2.5; }
+.w-bpex.backward .bnode.active .box { fill: color-mix(in oklab, var(--hot) 14%, var(--surface)); stroke: var(--hot); }
+.w-bpex .sep { stroke: var(--ink-soft); stroke-width: 1.2; }
+.w-bpex .op { fill: var(--ink); font-family: var(--font-serif); font-size: 17px; text-anchor: middle; dominant-baseline: central; }
+.w-bpex .deriv { fill: var(--accent); font-family: var(--font-mono); font-size: 11px; text-anchor: middle; dominant-baseline: central; }
+.w-bpex .var { fill: var(--ink); font-family: var(--font-serif); font-style: italic; font-size: 17px; text-anchor: middle; dominant-baseline: central; }
+.w-bpex .fwd, .w-bpex .bwd { font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; text-anchor: middle; }
+.w-bpex .fwd { fill: var(--accent); }
+.w-bpex .bwd { fill: var(--hot); }
+.w-bpex .bwd.result { font-size: 14.5px; }

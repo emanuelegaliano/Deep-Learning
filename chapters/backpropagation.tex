@@ -569,11 +569,11 @@ Si parte dall'errore dell'output layer, che abbiamo appena calcolato per softmax
 \[
 \begin{aligned}
 \delta^{(4)} &= a^{(4)} - y^{(i)}, \\
-\delta^{(3)} &= \big(\vartheta^{(3)}\big)^T\delta^{(4)} \mathbin{.*} f'\big(z^{(3)}\big), \\
-\delta^{(2)} &= \big(\vartheta^{(2)}\big)^T\delta^{(3)} \mathbin{.*} f'\big(z^{(2)}\big)
+\delta^{(3)} &= \big(\vartheta^{(3)}\big)^T\delta^{(4)} \odot f'\big(z^{(3)}\big), \\
+\delta^{(2)} &= \big(\vartheta^{(2)}\big)^T\delta^{(3)} \odot f'\big(z^{(2)}\big)
 \end{aligned}
 \]
-dove $.*$ indica il prodotto elemento per elemento. Non si calcola $\delta^{(1)}$, perché l'input è un dato e non ha errore.
+dove $\odot$ indica il prodotto elemento per elemento (prodotto di Hadamard). Non si calcola $\delta^{(1)}$, perché l'input è un dato e non ha errore.
 
 Controlliamo le dimensioni per $\delta^{(3)}$. La matrice $\vartheta^{(3)}$ mappa i 4 valori del layer 3 (bias compreso) nei 3 neuroni di output, quindi $\big(\vartheta^{(3)}\big)^T \in \mathbb{R}^{4 \times 3}$. Moltiplicata per $\delta^{(4)} \in \mathbb{R}^3$ restituisce un vettore di 4 componenti. La prima corrisponde al bias, che non ha input da cui ricevere l'errore, e viene scartata: ne restano 3, una per neurone, compatibili con $f'\big(z^{(3)}\big)$.
 
@@ -595,17 +595,27 @@ Mettendo insieme forward e backward pass su tutto il training set si ottiene l'a
 \begin{algorithm}[htbp]
 \caption{Backpropagation}\label{alg:backprop}
 \begin{algorithmic}[1]
-\Require training set $\{(x^{(1)}, y^{(1)}), \dots, (x^{(m)}, y^{(m)})\}$
-\State $\Delta_{ji}^{(l)} \gets 0 \quad \forall i, j, l$
-\For{$t = 1, \dots, m$}
-    \State $a^{(1)} \gets x^{(t)}$
-    \State forward propagation: calcolo di $a^{(2)}, a^{(3)}, \dots, a^{(L)}$
-    \State $\delta^{(L)} \gets a^{(L)} - y^{(t)}$
-    \State calcolo di $\delta^{(L-1)}, \delta^{(L-2)}, \dots, \delta^{(2)}$ con $\delta^{(l)} = \big(\vartheta^{(l)}\big)^T\delta^{(l+1)} \mathbin{.*} f'\big(z^{(l)}\big)$
-    \State $\Delta_{ji}^{(l)} \gets \Delta_{ji}^{(l)} + a_i^{(l)}\delta_j^{(l+1)} \quad \forall l = 1, \dots, L-1$
+\State \textbf{Input:} training set $\{(x^{(i)}, y^{(i)})\}_{i=1}^{m}$
+\State \textbf{Inizializzazione:} $\Delta_{ji}^{(l)} = 0 \quad \forall i, j, l$
+\State
+\For{$t = 1$ \textbf{to} $m$} \Comment{Per ogni esempio}
+    \State $a^{(1)} = x^{(t)}$
+    \State \textbf{Forward pass:} calcola $a^{(2)}, \dots, a^{(L)}$
+    \State
+    \State $\delta^{(L)} = a^{(L)} - y^{(t)}$ \Comment{Errore sull'output}
+    \State \textbf{Backward pass:} calcola $\delta^{(L-1)}, \dots, \delta^{(2)}$
+    \For{$l = L-1$ \textbf{down to} $2$}
+        \State $\delta^{(l)} = \big(\vartheta^{(l)}\big)^T\delta^{(l+1)} \odot f'\big(z^{(l)}\big)$
+    \EndFor
+    \State
+    \State \textbf{Accumulo gradienti:}
+    \For{$l = 1$ \textbf{to} $L-1$}
+        \State $\Delta_{ji}^{(l)} = \Delta_{ji}^{(l)} + a_i^{(l)}\delta_j^{(l+1)}$
+    \EndFor
 \EndFor
-\State $D_{ji}^{(l)} \gets \frac{1}{m}\Delta_{ji}^{(l)}$ \textbf{se} $i = 0$ (bias)
-\State $D_{ji}^{(l)} \gets \frac{1}{m}\big(\Delta_{ji}^{(l)} + \lambda\vartheta_{ji}^{(l)}\big)$ altrimenti
+\State
+\State $D_{ji}^{(l)} = \frac{1}{m}\big(\Delta_{ji}^{(l)} + \lambda\vartheta_{ji}^{(l)}\big) \quad \forall i, j, l$ \Comment{$\lambda = 0$ se $i = 0$ (bias)}
+\State \textbf{Output:} gradienti $D^{(l)}$
 \end{algorithmic}
 \end{algorithm}
 
@@ -636,6 +646,7 @@ Il grafo computazionale corrispondente è riportato in figura~\ref{fig:esercizio
 
 \begin{figure}[htbp]
 \centering
+\begin{widget}{backprop-exp}
 \begin{tikzpicture}[bnode/.append style={inner xsep=3pt}]
   % parametri (a sinistra dei nodi prodotto) e input (dal basso)
   \node (t0) at (0,2.1) {$\vartheta_0$};
@@ -672,6 +683,7 @@ Il grafo computazionale corrispondente è riportato in figura~\ref{fig:esercizio
   \draw (u.east) -- node[above, fwd] {$-6$} node[below, bwd] {$e^{-6}$} (e.west);
   \draw (e.east) -- ++(1.2,0) node[pos=0.5, above, fwd] {$e^{-6}$} node[pos=0.5, below, bwd] {$1$} node[right] {$f$};
 \end{tikzpicture}
+\end{widget}
 \caption{Grafo computazionale per $f = e^{-(\vartheta_0 x_0 + \vartheta_1 x_1^2 + \vartheta_2 x_2^3)}$ con $x = [1,2,1]^T$ e $\vartheta = [1,1,1]^T$. In verde petrolio i valori del forward pass, in rosso quelli del backward pass. Il backward pass è riportato solo lungo i rami che portano ai parametri $\vartheta_i$, gli unici rispetto a cui deriviamo.}
 \label{fig:esercizio-exp}
 \end{figure}
