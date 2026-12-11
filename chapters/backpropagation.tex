@@ -31,7 +31,7 @@ Consideriamo una rete come quella in figura~\ref{fig:rete-esempio}, con 2 featur
 \label{fig:rete-esempio}
 \end{figure}
 
-\paragraph{Feedforward propagation.}
+\paragraph{Forward propagation.}
 Prendendo ad esempio la figura~\ref{fig:rete-esempio}, abbiamo una rete già trainata con cui fare inferenza (quindi con i pesi $\vartheta$ fissati). Dato un input $x = [x_1, x_2]^T$, l'output della rete si calcola propagando in avanti le attivazioni dei neuroni. Le attivazioni del layer di input sono $a_0^{(1)} = x_0 = 1$, $a_1^{(1)} = x_1$ e $a_2^{(1)} = x_2$. Per calcolare le attivazioni dei layer successivi, si moltiplica la matrice dei pesi per il vettore delle attivazioni del layer precedente e si applica la funzione di attivazione $f$:
 \[
   a_j^{(2)} = f\Big(\sum_{i=0}^2 \vartheta_{j, i}^{(1)} a_i^{(1)}\Big), \qquad j = 1, 2, 3
@@ -48,7 +48,7 @@ z^{(l+1)} = \vartheta^{(l)}a^{(l)}, \qquad a^{(l+1)} = \begin{bmatrix} 1 \\ f\bi
 \]
 Il vettore $z^{(l+1)} \in \mathbb{R}^{s_{l+1}}$ contiene le somme pesate prima dell'attivazione. Il prodotto è ben definito perché $\vartheta^{(l)}$ ha $s_l + 1$ colonne, esattamente la lunghezza di $a^{(l)}$.
 
-La feedforward propagation consiste quindi \textbf{nel ripetere} questo passo da $l = 1$ a $l = L-1$, partendo dall'input:
+La forward propagation consiste quindi \textbf{nel ripetere} questo passo da $l = 1$ a $l = L-1$, partendo dall'input:
 \begin{enumerate}
     \item $a^{(1)} = [1, x_1, \dots, x_n]^T$, dove $n = s_1$ è il numero di feature.
     \item Per $l = 1, \dots, L-1$: calcolare $z^{(l+1)} = \vartheta^{(l)}a^{(l)}$ e $a^{(l+1)} = f\big(z^{(l+1)}\big)$, aggiungendo il bias $a_0^{(l+1)} = 1$ se $l+1 < L$.
@@ -59,9 +59,11 @@ Nell'ultimo layer non si aggiunge il bias, perché non c'è un layer successivo 
 \paragraph{Learning.}
 Il problema dell'apprendimento consiste nel trovare l'insieme ottimale di pesi per cui la rete $h_\vartheta$ approssima il più possibile una funzione $F$, rispetto a una funzione di loss. La funzione $F$ non è data esplicitamente, ma solo implicitamente, attraverso gli esempi del training set. I pesi sono numeri reali piccoli, inizializzati casualmente e rispettando il symmetry breaking. Per determinarli bisogna usare la discesa del gradiente per ottenere il minimo della funzione di costo:
 \[
-J(\vartheta) = \frac{1}{m}\sum_{i=1}^{m}L\big(\vartheta, x^{(i)}, y^{(i)}\big) + \underbrace{\frac{\lambda}{2m}\sum_{l=1}^{L-1}\sum_{i=1}^{s_l}\sum_{j=1}^{s_{l+1}}\big(\vartheta_{ji}^{(l)}\big)^2}_{\text{regolarizzazione}}
+J(\vartheta) = \frac{1}{m}\sum_{i=1}^{m}\text{Loss}\big(\vartheta, x^{(i)}, y^{(i)}\big) + \underbrace{\frac{\lambda}{2m}\sum_{l=1}^{L-1}\sum_{i=1}^{s_l}\sum_{j=1}^{s_{l+1}}\big(\vartheta_{ji}^{(l)}\big)^2}_{\text{regolarizzazione}}
 \]
-dove $L$ è la loss function, ovvero la cross-entropy per la classificazione o la MSE per la regressione. La discesa del gradiente richiede le derivate di $J(\vartheta)$ rispetto a ogni parametro:
+dove $\text{Loss}$ è la loss function, $L-1$ sono i layer della rete, $s_l$ è il numero di unità nel layer $l$\footnote{Consideriamo anche il layer $l+1$ nella loss function perché si va a prendere il valore dell'arco che collega il layer $l$ al layer $l+1$.}, $m$ è il numero di esempi del training set e $\lambda$ è il parametro di regolarizzazione. La funzione di costo misura quanto la rete si discosta dai valori attesi, e la discesa del gradiente serve a minimizzarla.
+
+La discesa del gradiente richiede le derivate di $J(\vartheta)$ rispetto a ogni parametro:
 \[
 \vartheta_{ji}^{(l)} \leftarrow \vartheta_{ji}^{(l)} - \alpha\frac{\partial J(\vartheta)}{\partial \vartheta_{ji}^{(l)}}.
 \]
@@ -157,14 +159,14 @@ Gli archi tra un nodo e l'altro possono essere pesati.
 \subsection{Valutazione in due passi}
 Per il training, la rete viene valutata in due passi:
 \begin{enumerate}
-    \item \textbf{Feedforward step}: l'informazione va da sinistra verso destra. In ogni nodo vengono valutate sia le funzioni primitive (lato destro) sia le loro derivate (lato sinistro), e i risultati vengono memorizzati. I risultati del lato destro vengono inoltrati alle unità connesse sulla destra.
-    \item \textbf{Backward step}: serve a valutare gli errori e a propagarli all'indietro per aggiornare i parametri. In questo caso vengono usati i risultati del lato sinistro, ovvero le derivate. L'input dalla destra è sempre la costante 1.
+    \item \textbf{Forward pass}: l'informazione va da sinistra verso destra. In ogni nodo vengono valutate sia le funzioni primitive (lato destro) sia le loro derivate (lato sinistro), e i risultati vengono memorizzati. I risultati del lato destro vengono inoltrati alle unità connesse sulla destra.
+    \item \textbf{Backward pass}: serve a valutare gli errori e a propagarli all'indietro per aggiornare i parametri. In questo caso vengono usati i risultati del lato sinistro, ovvero le derivate. L'input dalla destra è sempre la costante 1.
 \end{enumerate}
 
-Per capire come si combinano le informazioni nel backward step bisogna considerare tre casi: la composizione di funzioni, la somma di funzioni e gli archi pesati.
+Per capire come si combinano le informazioni nel backward pass bisogna considerare tre casi: la composizione di funzioni, la somma di funzioni e gli archi pesati.
 
 \paragraph{Caso 1: composizione di funzioni.}
-Consideriamo due nodi in serie, il primo con primitiva $g$ e il secondo con primitiva $f$, che calcolano quindi $f(g(x))$ (figura~\ref{fig:caso-composizione}). Nel feedforward step il primo nodo riceve $x$, memorizza $g'(x)$ e trasmette $g(x)$; il secondo memorizza $f'(g(x))$ e restituisce $f(g(x))$. Nel backward step si immette 1 da destra: il secondo nodo moltiplica l'input per il valore memorizzato a sinistra e trasmette $1\cdot f'(g(x))$; il primo fa lo stesso e restituisce
+Consideriamo due nodi in serie, il primo con primitiva $g$ e il secondo con primitiva $f$, che calcolano quindi $f(g(x))$ (figura~\ref{fig:caso-composizione}). Nel forward pass il primo nodo riceve $x$, memorizza $g'(x)$ e trasmette $g(x)$; il secondo memorizza $f'(g(x))$ e restituisce $f(g(x))$. Nel backward pass si immette 1 da destra: il secondo nodo moltiplica l'input per il valore memorizzato a sinistra e trasmette $1\cdot f'(g(x))$; il primo fa lo stesso e restituisce
 \[
 1\cdot f'\big(g(x)\big)\,g'(x)
 \]
@@ -173,7 +175,7 @@ che è esattamente la derivata della piccola rete secondo la chain rule. La back
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
-  \node[font=\small, fwd] at (-1.4,0.9) {Feedforward};
+  \node[font=\small, fwd] at (-1.4,0.9) {Forward};
   \node (x) at (-1.4,0) {$x$};
   \node[bnode, draw=Accent] (g) at (0.6,0) {$g'(x)$ \nodepart{two} $g(x)$};
   \node[bnode, draw=Accent] (f) at (5.0,0) {$f'(g(x))$ \nodepart{two} $f(g(x))$};
@@ -190,14 +192,14 @@ che è esattamente la derivata della piccola rete secondo la chain rule. La back
   \draw (f2.east) -- ++(1.0,0) node[right, bwd] {$1$};
   \draw[bwd, <-, thick] (-0.6,-3.0) -- (7.2,-3.0);
 \end{tikzpicture}
-\caption{Caso 1, composizione di funzioni. In alto il feedforward step (in verde petrolio): ogni nodo memorizza la propria derivata a sinistra e trasmette il valore della primitiva a destra. In basso il backward step (in rosso): partendo dalla costante 1, ogni nodo moltiplica l'input proveniente da destra per la derivata memorizzata, ottenendo all'estremo sinistro la derivata $f'(g(x))\,g'(x)$ della composizione.}
+\caption{Caso 1, composizione di funzioni. In alto il forward pass (in verde petrolio): ogni nodo memorizza la propria derivata a sinistra e trasmette il valore della primitiva a destra. In basso il backward pass (in rosso): partendo dalla costante 1, ogni nodo moltiplica l'input proveniente da destra per la derivata memorizzata, ottenendo all'estremo sinistro la derivata $f'(g(x))\,g'(x)$ della composizione.}
 \label{fig:caso-composizione}
 \end{figure}
 
-In generale, se due nodi in serie hanno memorizzato i valori $B'$ e $A'$ durante il feedforward, il valore che attraversa all'indietro il nodo $A$ è $1\cdot A'$ e il valore che esce da $B$ è $1\cdot A' \cdot B'$, ovvero la derivata. Si noti che le derivate $g'(x)$ e $f'(g(x))$ vengono calcolate nel feedforward e usate nel backward, mentre $g(x)$ e $f(g(x))$ vengono calcolate e usate nel solo feedforward.
+In generale, se due nodi in serie hanno memorizzato i valori $B'$ e $A'$ durante il forward pass, il valore che attraversa all'indietro il nodo $A$ è $1\cdot A'$ e il valore che esce da $B$ è $1\cdot A' \cdot B'$, ovvero la derivata. Si noti che le derivate $g'(x)$ e $f'(g(x))$ vengono calcolate nel forward pass e usate nel backward, mentre $g(x)$ e $f(g(x))$ vengono calcolate e usate nel solo forward pass.
 
 \paragraph{Caso 2: somma di funzioni.}
-Consideriamo ora un input $x$ che viene inviato a due nodi $f_1$ e $f_2$, le cui uscite vengono sommate da un nodo $+$ (figura~\ref{fig:caso-somma}). Il nodo somma $F(x_1, x_2) = x_1 + x_2$ ha due derivate parziali, $\partial F/\partial x_1 = \partial F/\partial x_2 = 1$. Nel feedforward la rete calcola $f_1(x) + f_2(x)$. Nel backward step il nodo somma riceve 1 e lo trasmette, moltiplicato per 1, su entrambi i rami; ogni ramo lo moltiplica per la propria derivata, ottenendo $1\cdot 1\cdot f_1'(x)$ e $1\cdot 1\cdot f_2'(x)$. Andando all'indietro, \textbf{i valori che arrivano allo stesso nodo da rami diversi vengono sommati}, per cui all'estremo sinistro si ottiene
+Consideriamo ora un input $x$ che viene inviato a due nodi $f_1$ e $f_2$, le cui uscite vengono sommate da un nodo $+$ (figura~\ref{fig:caso-somma}). Il nodo somma $F(x_1, x_2) = x_1 + x_2$ ha due derivate parziali, $\partial F/\partial x_1 = \partial F/\partial x_2 = 1$. Nel forward pass la rete calcola $f_1(x) + f_2(x)$. Nel backward pass il nodo somma riceve 1 e lo trasmette, moltiplicato per 1, su entrambi i rami; ogni ramo lo moltiplica per la propria derivata, ottenendo $1\cdot 1\cdot f_1'(x)$ e $1\cdot 1\cdot f_2'(x)$. Andando all'indietro, \textbf{i valori che arrivano allo stesso nodo da rami diversi vengono sommati}, per cui all'estremo sinistro si ottiene
 \[
 f_1'(x) + f_2'(x)
 \]
@@ -216,12 +218,12 @@ ovvero proprio la derivata di $f_1(x) + f_2(x)$. Un nodo il cui output viene inv
   \draw (f2.east) -- node[below right, bwd, pos=0.45] {$1\cdot 1$} (s.south west);
   \draw (s.east) -- ++(2.6,0) node[pos=0.55, above, fwd] {$f_1(x) + f_2(x)$} node[pos=0.55, below, bwd] {$1$};
 \end{tikzpicture}
-\caption{Caso 2, somma di funzioni. Il nodo somma restituisce $f_1(x) + f_2(x)$ nel feedforward (in verde petrolio); nel backward (in rosso) la costante 1 viene distribuita su entrambi i rami, ciascuno la moltiplica per la propria derivata e, nel punto in cui i rami si separano, i due contributi vengono sommati.}
+\caption{Caso 2, somma di funzioni. Il nodo somma restituisce $f_1(x) + f_2(x)$ nel forward pass (in verde petrolio); nel backward pass (in rosso) la costante 1 viene distribuita su entrambi i rami, ciascuno la moltiplica per la propria derivata e, nel punto in cui i rami si separano, i due contributi vengono sommati.}
 \label{fig:caso-somma}
 \end{figure}
 
 \paragraph{Caso 3: archi pesati.}
-Infine, consideriamo due nodi $A$ e $B$ collegati da un arco di peso $\vartheta$ (figura~\ref{fig:caso-pesi}). Nel feedforward il nodo $A$ restituisce $A(x)$, l'arco la moltiplica per $\vartheta$ e il nodo $B$ riceve $\vartheta A(x)$, restituendo $B(\vartheta A(x))$. Nel backward step il nodo $B$ trasmette $B'(\vartheta A(x))$, l'arco lo moltiplica per $\vartheta$ e il nodo $A$ lo moltiplica per la propria derivata, restituendo
+Infine, consideriamo due nodi $A$ e $B$ collegati da un arco di peso $\vartheta$ (figura~\ref{fig:caso-pesi}). Nel forward pass il nodo $A$ restituisce $A(x)$, l'arco la moltiplica per $\vartheta$ e il nodo $B$ riceve $\vartheta A(x)$, restituendo $B(\vartheta A(x))$. Nel backward pass il nodo $B$ trasmette $B'(\vartheta A(x))$, l'arco lo moltiplica per $\vartheta$ e il nodo $A$ lo moltiplica per la propria derivata, restituendo
 \[
 \vartheta\, B'\big(\vartheta A(x)\big)\, A'(x)
 \]
@@ -238,7 +240,7 @@ che è la derivata di $B(\vartheta A(x))$ rispetto a $x$. I pesi modulano quindi
   \draw (b.east) -- ++(1.8,0) node[pos=0.5, above, fwd] {$B(\vartheta A(x))$} node[pos=0.55, below, bwd] {$1$};
   \node[bwd, below left] at (0.2,-0.45) {$\vartheta B'(\vartheta A(x))A'(x)$};
 \end{tikzpicture}
-\caption{Caso 3, archi pesati. Sopra l'arco il valore trasmesso nel feedforward (in verde petrolio), sotto l'arco quello trasmesso nel backward (in rosso): in entrambe le direzioni il valore viene moltiplicato per il peso $\vartheta$.}
+\caption{Caso 3, archi pesati. Sopra l'arco il valore trasmesso nel forward pass (in verde petrolio), sotto l'arco quello trasmesso nel backward pass (in rosso): in entrambe le direzioni il valore viene moltiplicato per il peso $\vartheta$.}
 \label{fig:caso-pesi}
 \end{figure}
 
@@ -325,7 +327,7 @@ Inoltre, come visto nel caso 2, quando l'output di un nodo viene inviato a più 
 \label{fig:porte}
 \end{figure}
 
-\section{Backpropagation su una rete multistrato}\label{sec:backprop-mlp}
+\section{Backpropagation su un problema multiclasse}\label{sec:backprop-mlp}
 Finora abbiamo usato la backpropagation per derivare funzioni qualsiasi, scritte come grafi computazionali. Torniamo ora al problema da cui siamo partiti: addestrare una rete con uno o più hidden layer per la \textbf{classificazione multiclasse}. In questa sezione mettiamo insieme i pezzi e arriviamo all'algoritmo che si usa in pratica.
 
 \subsection{La funzione di costo}
@@ -356,7 +358,7 @@ La \textbf{rete estesa} (extended network) è la rete che include la funzione di
 
 In pratica, come in figura~\ref{fig:rete-estesa}, la rete viene replicata una volta per ogni esempio $x^{(i)}$, con $i = 1, \dots, m$. Tutte le copie \textbf{condividono gli stessi pesi} $\vartheta$. A valle dei $K$ neuroni di output di ogni copia si aggiungono i nodi che calcolano l'errore.
 
-Nella figura, che segue il libro di Rojas, l'errore è quello quadratico: ogni nodo calcola $\frac{1}{2}\big(o_k^{(i)} - y_k^{(i)}\big)^2$, dove $o_k^{(i)}$ è l'output della rete per la classe $k$ e $y_k^{(i)}$ la $k$-esima componente del vettore one-hot. Un nodo somma raccoglie questi termini nell'errore $E_i$ dell'esempio $x^{(i)}$, e un ultimo nodo somma restituisce l'errore complessivo:
+Nella figura, l'errore è quello quadratico: ogni nodo calcola $\frac{1}{2}\big(o_k^{(i)} - y_k^{(i)}\big)^2$, dove $o_k^{(i)}$ è l'output della rete per la classe $k$ e $y_k^{(i)}$ la $k$-esima componente del vettore one-hot. Un nodo somma raccoglie questi termini nell'errore $E_i$ dell'esempio $x^{(i)}$, e un ultimo nodo somma restituisce l'errore complessivo:
 \[
 E = \sum_{i=1}^{m}E_i = \frac{1}{2}\sum_{i=1}^{m}\sum_{k=1}^{K}\big(o_k^{(i)} - y_k^{(i)}\big)^2.
 \]
