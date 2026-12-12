@@ -1,5 +1,5 @@
 \chapter{Convolutional Neural Network}\label{ch:cnn}
-Le \textbf{Convolutional Neural Network} (CNN) sono reti neurali pensate per elaborare immagini e, più in generale, dati organizzati su una griglia. In questo capitolo partiamo dai limiti di un MLP quando l'input è un'immagine, introduciamo l'operazione di convoluzione e vediamo come i suoi parametri (padding, stride e dilation) determinano la forma dell'output. Infine vediamo gli altri layer che compongono una CNN (attivazioni, normalizzazione, pooling e fully connected) e alcune regole pratiche per progettarla.
+Le \textbf{Convolutional Neural Network} (CNN) sono reti neurali pensate per elaborare immagini e, più in generale, dati organizzati su una griglia. In questo capitolo partiamo dai limiti di un MLP quando l'input è un'immagine, introduciamo l'operazione di convoluzione e vediamo come i suoi parametri (padding, stride e dilation) determinano la forma dell'output. Infine vediamo gli altri layer che compongono una CNN (attivazioni, normalizzazione, pooling e fully connected) e alcune tecniche per addestrarla.
 
 \section{Dalle reti neurali alle immagini}
 \subsection{Representation learning}
@@ -957,24 +957,6 @@ L'ultimo layer è fully connected e ha un numero di neuroni pari al numero di cl
 \caption{Una CNN completa: tre blocchi CONV, RELU, CONV, RELU, POOL estraggono le feature, e il layer fully connected in cima restituisce un punteggio per ogni classe. Nell'esempio l'immagine è un'automobile (\emph{car}).}
 \label{fig:cnn-pipeline-fc}
 \end{figure}
-
-\section{Regole pratiche}\label{sec:cnn-regole}
-Chiudiamo il capitolo con alcune regole empiriche (\emph{rules of thumb}) per progettare una CNN.
-\begin{itemize}
-    \item \textbf{Input layer}: la dimensione dell'input dovrebbe essere divisibile per 2, meglio se è una potenza di 2 (ad esempio 256 o 512). In questo modo i pooling che dimezzano l'input restituiscono sempre dimensioni intere.
-    \item \textbf{Layer convoluzionali}: si usano filtri piccoli con stride 1, e di solito lo zero padding per lasciare invariata la dimensione dell'input. In generale, fissato $F$, scegliendo $P = (F - 1)/2$ con $S = 1$ si ha:
-    \[
-    \frac{W - F + 2P}{S} + 1 = W - F + (F - 1) + 1 = W.
-    \]
-    È il caso di MNIST con un filtro $5 \times 5$ e $P = 2$.
-    \item \textbf{Pooling layer}: sono comuni il max pooling con $F = 3$ e $S = 2$ oppure con $F = 2$ e $S = 2$. Un pooling con un receptive field $F$ più grande può essere distruttivo, perché butta via troppa informazione.
-\end{itemize}
-
-\paragraph{Downsampling.}
-A un certo punto della rete bisogna ridurre la dimensione. Se i layer convoluzionali non la riducono, se ne occupano solo i pooling layer. Se invece la riducono anche i layer convoluzionali, bisogna scegliere con attenzione stride e simili. I requisiti sulle dimensioni di tutti i layer devono essere soddisfatti (la formula deve restituire numeri interi), e i layer devono incastrarsi correttamente. In pratica $S = 1$ funziona bene, ma per input più grandi si possono provare stride maggiori (come nel primo layer di AlexNet, con $S = 4$).
-
-\paragraph{Inizializzazione dei pesi.}
-Come si inizializzano i pesi? La prima opzione è inizializzarli in modo casuale, e in letteratura si è visto che funziona bene. La seconda è ottenere i filtri altrove e usarli come pesi iniziali: ad esempio addestrandoli su un altro problema, oppure con un pre-training non supervisionato su patch (finestre) di immagini. Così la ricerca dei parametri parte da una posizione migliore, e si risparmiano interi forward e backward pass. Si può addirittura evitare di addestrare i layer convoluzionali. È l'idea alla base del transfer learning, che vedremo nella sezione~\ref{sec:addestramento-cnn}.
 
 \section{Addestrare una CNN}\label{sec:addestramento-cnn}
 Abbiamo visto come è fatta una CNN. Addestrarla, però, non è banale: le reti profonde hanno milioni di parametri (AlexNet ne ha circa 61 milioni), e il rischio di overfitting è alto, soprattutto quando i dati sono pochi. In questa sezione vediamo in breve alcune tecniche usate in pratica: tre tecniche di regolarizzazione (dropout, batch normalization e data augmentation) e il transfer learning, che permette di riutilizzare una rete già addestrata.
