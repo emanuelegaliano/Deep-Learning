@@ -586,13 +586,43 @@ Totale & 659\,272 & 60\,954\,656 & 724\,406\,816 \\
 \end{table}
 
 \section{Sparse connections e parameter sharing}
-Riprendiamo le idee di local receptive field e shared weights con lo schema di \cite{Goodfellow-et-al-2016}, in cui input e output sono vettori 1D. In questo modo è più semplice vedere quali connessioni ci sono e quali parametri vengono usati.
+Nella sezione precedente abbiamo visto due idee, il local receptive field e gli shared weights. Qui le riprendiamo con lo schema di \cite{Goodfellow-et-al-2016}, in cui input e output sono vettori 1D. Il vantaggio è che in 1D possiamo scrivere per intero la matrice dei pesi di un layer convoluzionale, e confrontarla con quella di un layer fully connected.
+
+Consideriamo un input $x = (x_1, \dots, x_5)$ e un output $s = (s_1, \dots, s_5)$. Un layer fully connected calcola $s = Wx$, e ogni elemento di $W$ è un parametro diverso:
+\[
+W_{\text{FC}} = \begin{bmatrix}
+w_{11} & w_{12} & \cdots & w_{15} \\
+w_{21} & w_{22} & \cdots & w_{25} \\
+\vdots & \vdots & \ddots & \vdots \\
+w_{51} & w_{52} & \cdots & w_{55}
+\end{bmatrix}
+\]
+per un totale di 25 parametri. Un layer convoluzionale con il kernel $h = (a, b, c)$, invece, calcola:
+\[
+s_i = a\,x_{i-1} + b\,x_i + c\,x_{i+1}
+\]
+ovvero la cross-correlation vista prima con $k = 1$, aggiungendo un bordo di zeri ($x_0 = x_6 = 0$). Anche questa operazione si scrive come $s = Wx$, con:
+\[
+W_{\text{conv}} = \begin{bmatrix}
+b & c & 0 & 0 & 0 \\
+a & b & c & 0 & 0 \\
+0 & a & b & c & 0 \\
+0 & 0 & a & b & c \\
+0 & 0 & 0 & a & b
+\end{bmatrix}.
+\]
+Un layer convoluzionale è quindi un layer fully connected con due vincoli sulla matrice dei pesi:
+\begin{itemize}
+    \item \textbf{Sparse connections}: quasi tutti gli elementi di $W$ valgono 0. Ogni riga ha al più 3 elementi diversi da zero, per cui ogni output dipende solo da 3 input.
+    \item \textbf{Parameter sharing}: gli elementi diversi da zero si ripetono. Ogni riga contiene gli stessi valori $a$, $b$ e $c$, spostati di una posizione rispetto alla riga precedente.
+\end{itemize}
+Contiamo i parametri. Il layer fully connected ne ha 25. Con le sole sparse connections ne restano 13, ovvero gli elementi diversi da zero di $W_{\text{conv}}$. Aggiungendo il parameter sharing ne restano 3, i valori del kernel.
 
 \subsection{Sparse connections}
-In una rete fully connected ogni output dipende da tutti gli input. In un layer convoluzionale, invece, ogni output dipende solo dagli input coperti dal kernel: si parla quindi di \textbf{sparse connections} (connessioni sparse). Possiamo guardare la cosa da due punti di vista (figura~\ref{fig:sparse}):
+In una rete fully connected ogni output dipende da tutti gli input. In un layer convoluzionale, invece, ogni output dipende solo dagli input coperti dal kernel. Possiamo guardare la cosa da due punti di vista, che corrispondono alle colonne e alle righe di $W_{\text{conv}}$ (figura~\ref{fig:sparse}):
 \begin{itemize}
-    \item \textbf{dal basso}: fissato un input, ad esempio $x_3$, con un kernel di larghezza 3 questo influenza solo tre output ($s_2$, $s_3$ e $s_4$). Con la moltiplicazione matriciale, invece, li influenza tutti.
-    \item \textbf{dall'alto}: fissato un output, ad esempio $s_3$, questo dipende solo da tre input ($x_2$, $x_3$ e $x_4$). Questi input formano il \textbf{receptive field} di $s_3$.
+    \item \textbf{dal basso}: fissato un input, ad esempio $x_3$, cerchiamo gli output che influenza. Sono quelli in cui la colonna 3 di $W_{\text{conv}}$ è diversa da zero, ovvero $s_2$, $s_3$ e $s_4$. Con la moltiplicazione matriciale, invece, $x_3$ li influenza tutti.
+    \item \textbf{dall'alto}: fissato un output, ad esempio $s_3$, cerchiamo gli input da cui dipende. Sono quelli in cui la riga 3 è diversa da zero, ovvero $x_2$, $x_3$ e $x_4$. Questi input formano il \textbf{receptive field} di $s_3$.
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -630,7 +660,9 @@ In una rete fully connected ogni output dipende da tutti gli input. In un layer 
 \label{fig:sparse}
 \end{figure}
 
-Il receptive field cresce man mano che si va in profondità (figura~\ref{fig:receptive-depth}). Un'unità del secondo layer, ad esempio $g_3$, è collegata direttamente solo a tre unità del layer precedente. Ognuna di queste, però, dipende a sua volta da tre input, per cui $g_3$ dipende indirettamente da tutti e cinque gli input. L'effetto aumenta se la rete usa lo stride o il pooling (sezione~\ref{subsec:pooling}). Quindi, anche se le connessioni dirette sono sparse, le unità dei layer più profondi possono essere collegate indirettamente a tutta l'immagine (o quasi).
+Il receptive field cresce man mano che si va in profondità (figura~\ref{fig:receptive-depth}). Aggiungiamo un secondo layer convoluzionale, sempre con un kernel di 3 elementi. L'unità $g_3$ è collegata direttamente solo a $h_2$, $h_3$ e $h_4$. Ognuna di queste, però, dipende a sua volta da tre input, per cui $g_3$ dipende indirettamente da tutti e cinque gli input, da $x_1$ a $x_5$.
+
+In generale, con un kernel di larghezza 3 e stride 1, ogni layer allarga il receptive field di 2: dopo $L$ layer un'unità dipende da $1 + 2L$ input. Lo stride e il pooling (sezione~\ref{subsec:pooling}) lo fanno crescere ancora più in fretta. Quindi, anche se le connessioni dirette sono sparse, le unità dei layer più profondi possono vedere tutta l'immagine (o quasi).
 
 \begin{figure}[htbp]
 \centering
@@ -655,7 +687,7 @@ Il receptive field cresce man mano che si va in profondità (figura~\ref{fig:rec
 \end{figure}
 
 \subsection{Parameter sharing}
-La convoluzione usa gli stessi parametri in tutte le posizioni spaziali, mentre la moltiplicazione matriciale non condivide nessun parametro. Lo vediamo in figura~\ref{fig:param-sharing}. Nel caso della convoluzione, le frecce nere indicano tutti gli usi dell'elemento centrale di un kernel di 3 elementi: grazie al \textbf{parameter sharing}, quel singolo parametro viene usato in tutte le posizioni dell'input. Nel modello fully connected, invece, il peso che collega $x_3$ a $s_3$ viene usato una sola volta.
+Torniamo alla matrice $W_{\text{conv}}$: il valore $b$ compare su tutta la diagonale. Non sono cinque pesi che per caso hanno lo stesso valore, ma un unico parametro, usato per calcolare ogni output. In figura~\ref{fig:param-sharing}, a sinistra, le frecce nere sono proprio questi cinque usi: l'elemento centrale del kernel collega ogni $x_i$ al suo $s_i$. Nel layer fully connected, a destra, il peso $w_{33}$ che collega $x_3$ a $s_3$ viene invece usato una sola volta. Il \textbf{parameter sharing}, quindi, non toglie connessioni rispetto alle sparse connections, ma riduce il numero di valori diversi da imparare.
 
 \begin{figure}[htbp]
 \centering
@@ -688,20 +720,11 @@ La convoluzione usa gli stessi parametri in tutte le posizioni spaziali, mentre 
 
 Usare le convoluzioni ha quindi tre effetti:
 \begin{itemize}
-    \item il numero di parametri di un layer \textbf{non dipende dalla dimensione dell'input}.
-    \item il numero di parametri di un layer \textbf{si riduce}.
-    \item l'estrazione delle feature diventa \textbf{invariante alle traslazioni} lungo $x$ e $y$.
+    \item il numero di parametri di un layer \textbf{non dipende dalla dimensione dell'input}: con 5 input o con un milione, il kernel ha sempre 3 pesi.
+    \item il numero di parametri di un layer \textbf{si riduce}, da 25 a 3 nel nostro esempio.
+    \item l'estrazione delle feature diventa \textbf{invariante alle traslazioni} lungo $x$ e $y$: lo stesso kernel viene applicato in ogni posizione, quindi riconosce un pattern ovunque si trovi.
 \end{itemize}
 Poiché i parametri sono pochi, possiamo costruire modelli molto profondi, ad esempio con 150 layer.
-
-\subsection{Convoluzione efficiente}
-Ci sono due modi per rendere più veloce il calcolo di una convoluzione. Il primo sfrutta il fatto che una convoluzione nel dominio del tempo (o dello spazio) equivale a una moltiplicazione nel dominio della frequenza. Per alcune dimensioni del problema conviene quindi portare i segnali nel dominio della frequenza, moltiplicarli e riportare il risultato indietro.
-
-Il secondo riguarda i \textbf{kernel separabili}. Un kernel si dice separabile se si può scrivere come prodotto di due vettori, ad esempio:
-\[
-\frac{1}{4}\begin{bmatrix} 1 \\ 2 \\ 1 \end{bmatrix} * \frac{1}{4}\begin{bmatrix} 1 & 2 & 1 \end{bmatrix} = \frac{1}{16}\begin{bmatrix} 1 & 2 & 1 \\ 2 & 4 & 2 \\ 1 & 2 & 1 \end{bmatrix}.
-\]
-Un kernel separabile occupa meno memoria, perché basta salvare i due vettori. Inoltre convolvere l'input prima con un vettore e poi con l'altro è più veloce della convoluzione ingenua: per un kernel $F \times F$ servono $2F$ moltiplicazioni per pixel invece di $F^2$.
 
 \section{I layer di una CNN}\label{sec:cnn-layer}
 Torniamo ai blocchi elementari di figura~\ref{fig:cnn-blocchi}. Dei filtri lineari abbiamo già parlato. In questa sezione vediamo le funzioni di attivazione, la normalizzazione, il pooling (che si occupa anche del downsampling) e infine i layer fully connected che chiudono la rete.
@@ -771,9 +794,13 @@ Tra le varianti c'è anche la Soft ReLU, $f(x) = \log(1 + e^x)$, ovvero la softp
 \end{figure}
 
 \subsection{Feature map}
-Un layer convoluzionale è quindi una trasformazione lineare (la convoluzione) seguita da una funzione di attivazione. Ogni filtro cattura una specifica feature del layer precedente, e la CNN impara molti filtri per ogni layer. L'output di ogni filtro, dopo la funzione di attivazione, si chiama \textbf{feature map} (figura~\ref{fig:feature-map}). Le feature map di un layer, impilate lungo la profondità, diventano l'input del layer successivo.
+Un layer convoluzionale applica all'input una convoluzione, seguita da una funzione di attivazione. L'output di ogni filtro, dopo l'attivazione, si chiama \textbf{feature map}: è una matrice 2D che indica in quali punti dell'input il filtro ha trovato la sua feature.
 
-Torniamo al nostro esempio di MNIST: con 6 filtri $5 \times 5$, senza padding e con stride 1, il primo layer produce 6 feature map di $24 \times 24$. Il layer successivo riceve quindi un volume di $24 \times 24 \times 6$, e i suoi filtri avranno profondità 6.
+Ne abbiamo già vista una. L'immagine del cane filtrata con il kernel $[1, -1]$ (figura~\ref{fig:cane}) è di fatto la feature map di un filtro che risponde ai bordi verticali: dove c'è un bordo il valore è grande, altrove è circa 0.
+
+Un layer impara molti filtri, e ognuno produce la propria feature map. Le feature map vengono impilate lungo la profondità, e il volume che si ottiene è l'input del layer successivo (figura~\ref{fig:feature-map}). Un filtro del layer successivo ha quindi una profondità pari al numero di feature map, e in ogni posizione le combina tutte. Ad esempio, combinando una mappa dei bordi verticali e una dei bordi orizzontali, può imparare a riconoscere gli angoli. È così che la rete costruisce le sue rappresentazioni gerarchiche.
+
+Torniamo al nostro esempio di MNIST: con 6 filtri $5 \times 5$, senza padding e con stride 1, il primo layer produce 6 feature map di $24 \times 24$. Il layer successivo riceve quindi un volume di $24 \times 24 \times 6$, e i suoi filtri hanno profondità 6.
 
 \begin{figure}[htbp]
 \centering
@@ -805,11 +832,17 @@ Torniamo al nostro esempio di MNIST: con 6 filtri $5 \times 5$, senza padding e 
 \end{figure}
 
 \subsection{Normalizzazione}
-Un altro blocco è la \textbf{normalizzazione locale} delle feature, usata ad esempio in AlexNet. Normalizza le risposte dei neuroni lungo i canali (\emph{feature channel}) e non spazialmente:
+Con la ReLU le attivazioni non sono limitate: possono crescere quanto vogliono, e canali diversi possono avere valori su scale molto diverse. AlexNet affronta il problema con un altro blocco, la \textbf{normalizzazione locale} (\emph{local response normalization}), che divide ogni attivazione per una misura di quanto sono attivi i canali vicini.
+
+Ricordiamo che l'output di un layer è un volume: in ogni posizione $(i, j)$ c'è un valore per ogni canale $k$, ovvero uno per ogni feature map. La normalizzazione fissa la posizione $(i, j)$ e si muove lungo la profondità del volume, cioè lungo i canali (\emph{feature channel}), e non nello spazio. Si definisce come:
 \[
-y_{ijk} = x_{ijk}\Big(\kappa + \alpha \sum_{q \in G(k)} x_{ijq}^2\Big)^{-\beta}
+y_{ijk} = \frac{x_{ijk}}{\Big(\kappa + \alpha \sum_{q \in G(k)} x_{ijq}^2\Big)^{\beta}}
 \]
-dove $i, j$ indicano la posizione spaziale, $k$ il canale, $G(k)$ è un gruppo di canali vicini a $k$, mentre $\kappa$, $\alpha$ e $\beta$ sono iperparametri. La normalizzazione lavora su ogni posizione spaziale in modo indipendente, e i gruppi $G(k)$ sono definiti con una finestra scorrevole lungo i canali (è il blocco ``sliding $\ell^2$'' di figura~\ref{fig:cnn-blocchi}). È utile soprattutto quando le attivazioni non sono limitate, come nel caso della ReLU. Nella sezione~\ref{sec:addestramento-cnn} vedremo la batch normalization, che normalizza invece le attivazioni sul mini-batch.
+dove $x_{ijk}$ è l'attivazione del canale $k$ nella posizione $(i, j)$ e $y_{ijk}$ il valore normalizzato. $G(k)$ è un gruppo di canali vicini a $k$, ad esempio da $k - 2$ a $k + 2$: spostando $k$, il gruppo scorre lungo i canali come una finestra.
+
+Al denominatore c'è quindi una somma di quadrati, come nella norma $\ell^2$, ed è per questo che il blocco di figura~\ref{fig:cnn-blocchi} si chiama ``sliding $\ell^2$''. Infine $\kappa$, $\alpha$ e $\beta$ sono iperparametri: $\kappa$ evita di dividere per 0, $\alpha$ pesa la somma e $\beta$ è l'esponente.
+
+Dividendo per l'attività dei canali vicini, l'output dipende meno dalla scala delle attivazioni e più da quanto ogni canale è attivo rispetto ai suoi vicini. Per questo la normalizzazione serve soprattutto con la ReLU. Lavora su ogni posizione in modo indipendente e non ha parametri da apprendere. Nella sezione~\ref{sec:addestramento-cnn} vedremo la batch normalization, che invece normalizza le attivazioni sul mini-batch.
 
 \subsection{Pooling}\label{subsec:pooling}
 Le CNN hanno anche dei \textbf{pooling layer}. Un pooling layer prende delle regioni di una feature map e per ognuna seleziona un unico valore rappresentativo. I due tipi più comuni sono il \textbf{max pooling}, che prende il massimo, e l'\textbf{average pooling}, che prende la media. Il pooling serve a tre cose:
@@ -1015,6 +1048,34 @@ La \textbf{batch normalization} \cite{Ioffe2015} normalizza l'input e gli output
 y_i &= \gamma \hat{x}_i + \beta \equiv \mathrm{BN}_{\gamma, \beta}(x_i) && \text{scale and shift}
 \end{align*}
 dove $\epsilon$ è una piccola costante che evita la divisione per zero, mentre $\gamma$ e $\beta$ sono parametri appresi insieme agli altri pesi della rete. Grazie a $\gamma$ e $\beta$ la rete può riscalare e traslare le attivazioni normalizzate, e se serve può anche annullare la normalizzazione.
+
+La figura~\ref{fig:batchnorm} mostra i quattro passi su un mini-batch di 8 valori, con media $\mu_\mathcal{B} = 7$ e deviazione standard $\sigma_\mathcal{B} = 3.5$. Sottraendo la media i valori si spostano attorno a 0, e dividendo per la deviazione standard si stringono fino ad avere varianza 1. Infine $\gamma$ e $\beta$ li riscalano e li traslano: dopo lo scale and shift la media vale $\beta$ e la deviazione standard $\gamma$.
+
+\begin{figure}[htbp]
+\centering
+\begin{widget}{batchnorm}[x={2, 4, 5, 6, 7, 8, 10, 14}, gamma=2, beta=1]
+\begin{tikzpicture}[font=\scriptsize, x=0.42cm, y=1cm]
+  % una retta per passo: valori, media (in rosso) e intervallo da mu - sigma a mu + sigma
+  \foreach \row/\lab/\mm/\sd/\vals in {
+      0/{$x_i$}/7/3.5/{2,4,5,6,7,8,10,14},
+      1/{$x_i - \mu_\mathcal{B}$}/0/3.5/{-5,-3,-2,-1,0,1,3,7},
+      2/{$\hat{x}_i$}/0/1/{-1.429,-0.857,-0.571,-0.286,0,0.286,0.857,2},
+      3/{$y_i = 2\hat{x}_i + 1$}/1/2/{-1.857,-0.714,-0.143,0.429,1,1.571,2.714,5}} {
+    \begin{scope}[yshift={-1.15*\row cm}]
+      \draw[TextGray] (-6,0) -- (15,0);
+      \foreach \t in {-6,-4,...,14} \draw[TextGray] (\t,-0.06) -- (\t,0.06);
+      \draw[TextGray, thick, |-|] ({\mm-\sd},0.32) -- ({\mm+\sd},0.32);
+      \foreach \v in \vals \fill[Accent] (\v,0) circle (2.3pt);
+      \draw[red!70!black, line width=1.4pt] (\mm,-0.24) -- (\mm,0.24);
+      \node[left] at (-6.4,0) {\lab};
+    \end{scope}
+  }
+  \foreach \t in {-6,-4,...,14} \node[TextGray, font=\tiny, below] at (\t,-3.51) {$\t$};
+\end{tikzpicture}
+\end{widget}
+\caption{Batch normalization su un mini-batch di 8 valori. Dall'alto: i valori di partenza, i valori centrati sottraendo la media, i valori normalizzati dividendo per la deviazione standard e infine lo scale and shift con $\gamma = 2$ e $\beta = 1$. Il segmento rosso indica la media, la barra grigia l'intervallo da $\mu - \sigma$ a $\mu + \sigma$.}
+\label{fig:batchnorm}
+\end{figure}
 
 In fase di test non c'è un mini-batch su cui calcolare media e varianza. Si usano quindi la media e la varianza stimate sull'intero training set, calcolate come medie su più mini-batch.
 

@@ -1,0 +1,16 @@
+.w-bn .axis { stroke: var(--ink-soft); stroke-width: 1; }
+.w-bn .ticklbl { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 10px; text-anchor: middle; }
+.w-bn .mv { transform-box: view-box; transform-origin: 0 0; transition: transform calc(0.8s / var(--speed, 1)) ease; }
+.w-bn .pt circle { fill: var(--accent); fill-opacity: 0.8; stroke: var(--surface); stroke-width: 1.5; }
+.w-bn .mu { stroke: var(--hot); stroke-width: 2.2; }
+.w-bn .band { fill: var(--ink-soft); }
+.w-bn .band-end { stroke: var(--ink-soft); stroke-width: 1.5; }
+.w-bn .lbl { fill: var(--ink-soft); font-family: var(--font-sans); font-size: 11px; text-anchor: middle; }
+.w-bn .mulbl { fill: var(--hot); font-size: 12px; }
+.w-bn .steplbl { fill: var(--ink); font-family: var(--font-sans); font-size: 12px; font-weight: 600; }
+.w-bn .bn-status { min-height: 2.8em; }
+.w-bn .bn-new {
+  justify-self: start; padding: 0.3rem 0.8rem; border-radius: 8px; border: 1px solid var(--rule);
+  background: var(--bg); color: var(--ink); font-family: var(--font-sans); font-size: 0.85rem; cursor: pointer;
+}
+.w-bn .bn-new:hover { border-color: var(--accent-soft); }
