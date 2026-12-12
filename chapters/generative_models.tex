@@ -299,7 +299,7 @@ dove $\hat{x}$ deve essere il più possibile simile a $x$. Se il codice è più 
 \label{fig:autoencoder-schema}
 \end{figure}
 
-Dopo il training, il decoder si può buttare via. L'encoder ha imparato una rappresentazione dei dati, e quindi si può utilizzare come \textbf{feature extractor}: ad esempio, possiamo mettere un classificatore sopra l'encoder (figura~\ref{fig:autoencoder-classificatore}). Il vantaggio è che le feature si imparano senza etichette. Per il fine-tuning di encoder e classificatore basta quindi un dataset etichettato molto più piccolo di quello che servirebbe partendo da zero. È la stessa idea del transfer learning (capitolo~\ref{ch:addestramento-cnn}), con la differenza che qui il pre-training non utilizza etichette.
+Dopo il training, il decoder si può buttare via. L'encoder ha imparato una rappresentazione dei dati, e quindi si può utilizzare come \textbf{feature extractor}: ad esempio, possiamo mettere un classificatore sopra l'encoder (figura~\ref{fig:autoencoder-classificatore}). Il vantaggio è che le feature si imparano senza etichette. Per il fine-tuning di encoder e classificatore basta quindi un dataset etichettato molto più piccolo di quello che servirebbe partendo da zero. È la stessa idea del transfer learning (sezione~\ref{sec:addestramento-cnn}), con la differenza che qui il pre-training non utilizza etichette.
 
 \begin{figure}[htbp]
 \centering
