@@ -1,7 +1,7 @@
 \chapter{Backpropagation}\label{ch:backprop}
 Nel capitolo precedente abbiamo visto che una rete neurale con almeno un hidden layer non può essere addestrata con la discesa del gradiente nella forma classica, perché il training set non fornisce alcuna ground truth per i layer intermedi. Eppure la discesa del gradiente ha bisogno, per ogni parametro della rete, della derivata della funzione di costo rispetto a quel parametro. La \textbf{backpropagation} è l'algoritmo che permette di calcolare tutte queste derivate in modo efficiente, sfruttando il fatto che una rete neurale è un \textbf{grafo computazionale} e che sui grafi computazionali la chain rule si applica in modo del tutto meccanico. In questo capitolo introduciamo i grafi computazionali e il modo in cui si valutano in avanti e all'indietro, poi applichiamo questi strumenti a una rete multistrato per arrivare all'algoritmo di backpropagation vero e proprio.
 
-\section{Il problema dell'apprendimento}
+\section{Il problema dell'apprendimento}\label{sec:problema-backprop}
 Consideriamo una rete come quella in figura~\ref{fig:rete-esempio}, con 2 feature in input (estese con il bias), un hidden layer con 3 neuroni (più il bias) e un output layer con 2 neuroni. Indichiamo con $\vartheta$ l'insieme di tutti i parametri della rete, ovvero le matrici $\vartheta^{(1)} \in \mathbb{R}^{3\times 3}$ e $\vartheta^{(2)} \in \mathbb{R}^{2 \times 4}$.
 
 \begin{figure}[htbp]
@@ -57,11 +57,13 @@ La forward propagation consiste quindi \textbf{nel ripetere} questo passo da $l 
 Nell'ultimo layer non si aggiunge il bias, perché non c'è un layer successivo a cui trasmetterlo.
 
 \paragraph{Learning.}
-Il problema dell'apprendimento consiste nel trovare l'insieme ottimale di pesi per cui la rete $h_\vartheta$ approssima il più possibile una funzione $F$, rispetto a una funzione di loss. La funzione $F$ non è data esplicitamente, ma solo implicitamente, attraverso gli esempi del training set. I pesi sono numeri reali piccoli, inizializzati casualmente e rispettando il symmetry breaking. Per determinarli bisogna usare la discesa del gradiente per ottenere il minimo della funzione di costo:
+Il problema dell'apprendimento consiste nel trovare i pesi per cui la rete $h_\vartheta$ approssima il più possibile una funzione $F$, data solo implicitamente attraverso gli esempi del training set. I pesi sono numeri reali piccoli, inizializzati casualmente e rispettando il symmetry breaking.
+
+Come nel capitolo~\ref{ch:ripasso}, consideriamo un problema di classificazione con $K$ classi: le etichette sono vettori one-hot $y^{(i)} \in \{0,1\}^K$, l'output layer è un softmax e la funzione di costo è la cross-entropy\footnote{Nel caso binario e multi-label (un esempio può appartenere a più classi) ogni neurone di output è una regressione logistica indipendente e si sommano le cross-entropy binarie: $-\frac{1}{m}\sum_{i}\sum_{k}\big[y_k^{(i)}\log\big(h_\vartheta(x^{(i)})\big)_k + (1 - y_k^{(i)})\log\big(1 - (h_\vartheta(x^{(i)}))_k\big)\big]$. Il resto del capitolo non cambia.}, a cui aggiungiamo la regolarizzazione:
 \[
-J(\vartheta) = \frac{1}{m}\sum_{i=1}^{m}\text{Loss}\big(\vartheta, x^{(i)}, y^{(i)}\big) + \underbrace{\frac{\lambda}{2m}\sum_{l=1}^{L-1}\sum_{i=1}^{s_l}\sum_{j=1}^{s_{l+1}}\big(\vartheta_{ji}^{(l)}\big)^2}_{\text{regolarizzazione}}
+J(\vartheta) = -\frac{1}{m}\sum_{i=1}^{m}\sum_{k=1}^{K} y_k^{(i)}\log\Big(\big(h_\vartheta(x^{(i)})\big)_k\Big) + \underbrace{\frac{\lambda}{2m}\sum_{l=1}^{L-1}\sum_{i=1}^{s_l}\sum_{j=1}^{s_{l+1}}\big(\vartheta_{ji}^{(l)}\big)^2}_{\text{regolarizzazione}}
 \]
-dove $\text{Loss}$ è la loss function, $L-1$ sono i layer della rete, $s_l$ è il numero di unità nel layer $l$\footnote{Consideriamo anche il layer $l+1$ nella loss function perché si va a prendere il valore dell'arco che collega il layer $l$ al layer $l+1$.}, $m$ è il numero di esempi del training set e $\lambda$ è il parametro di regolarizzazione. La funzione di costo misura quanto la rete si discosta dai valori attesi, e la discesa del gradiente serve a minimizzarla.
+dove $\big(h_\vartheta(x^{(i)})\big)_k$ è la $k$-esima componente dell'output, $s_l$ è il numero di unità nel layer $l$\footnote{Consideriamo anche il layer $l+1$ nella regolarizzazione perché si va a prendere il valore dell'arco che collega il layer $l$ al layer $l+1$.}, $m$ è il numero di esempi e $\lambda$ il parametro di regolarizzazione.
 
 La discesa del gradiente richiede le derivate di $J(\vartheta)$ rispetto a ogni parametro:
 \[
@@ -327,27 +329,8 @@ Inoltre, come visto nel caso 2, quando l'output di un nodo viene inviato a più 
 \label{fig:porte}
 \end{figure}
 
-\section{Backpropagation su un problema multiclasse}\label{sec:backprop-mlp}
-Finora abbiamo usato la backpropagation per derivare funzioni qualsiasi, scritte come grafi computazionali. Torniamo ora al problema da cui siamo partiti: addestrare una rete con uno o più hidden layer per la \textbf{classificazione multiclasse}. In questa sezione mettiamo insieme i pezzi e arriviamo all'algoritmo che si usa in pratica.
-
-\subsection{La funzione di costo}
-Consideriamo un problema con $K$ classi. Come visto nel capitolo~\ref{ch:ripasso}, l'etichetta di ogni esempio è un vettore one-hot $y^{(i)} \in \mathbb{R}^K$, ad esempio con $K = 3$:
-\[
-y \in \left\{ \begin{bmatrix} 1 \\ 0 \\ 0 \end{bmatrix}, \begin{bmatrix} 0 \\ 1 \\ 0 \end{bmatrix}, \begin{bmatrix} 0 \\ 0 \\ 1 \end{bmatrix} \right\}.
-\]
-
-A seconda del task si usano due funzioni di costo. Nel caso \textbf{binario e multi-label} (un esempio può appartenere a più classi) ogni neurone di output è una regressione logistica indipendente, e si sommano le cross-entropy binarie:
-\[
-J(\vartheta) = -\frac{1}{m}\sum_{i=1}^{m}\sum_{k=1}^{K}\Big[y_k^{(i)}\log\Big(\big(h_\vartheta(x^{(i)})\big)_k\Big) + \big(1 - y_k^{(i)}\big)\log\Big(1 - \big(h_\vartheta(x^{(i)})\big)_k\Big)\Big]
-\]
-dove $\big(h_\vartheta(x^{(i)})\big)_k$ è la $k$-esima componente dell'output della rete. Nel caso \textbf{categorico}, invece, ogni esempio ha una sola classe, l'output layer è un softmax e si usa la cross-entropy:
-\[
-J(\vartheta) = -\frac{1}{m}\sum_{i=1}^{m}\sum_{k=1}^{K} y_k^{(i)}\log\Big(\big(h_\vartheta(x^{(i)})\big)_k\Big).
-\]
-In entrambi i casi l'obiettivo è minimizzare $J(\vartheta)$ con la discesa del gradiente, per cui ci servono le derivate
-\[
-\frac{\partial J(\vartheta)}{\partial \vartheta_{ji}^{(l)}} \qquad \forall i, j, l.
-\]
+\section{Backpropagation su una rete multistrato}\label{sec:backprop-mlp}
+Finora abbiamo derivato funzioni qualsiasi, scritte come grafi computazionali. Torniamo alla rete della sezione~\ref{sec:problema-backprop}, di cui ci servono le derivate di $J(\vartheta)$ rispetto a ogni peso. Procediamo in tre passi: scriviamo rete e loss come un unico grafo, vediamo come il backward pass restituisce il gradiente di un peso e infine come si calcola l'errore di ogni nodo, un layer alla volta.
 
 \subsection{La rete estesa}
 Nella realtà, diversamente da come visto fin'ora, la rete non viene valutata su un singolo esempio, ma su tutti gli esempi del training set e si vuole calcolare l'errore complessivo rispetto alla loss function. Per questo motivo si introduce il concetto di \textbf{rete estesa}.
@@ -363,6 +346,12 @@ Nella figura, l'errore è quello quadratico: ogni nodo calcola $\frac{1}{2}\big(
 E = \sum_{i=1}^{m}E_i = \frac{1}{2}\sum_{i=1}^{m}\sum_{k=1}^{K}\big(o_k^{(i)} - y_k^{(i)}\big)^2.
 \]
 Gli input e le etichette sono fissati, per cui $E$ è \textbf{una funzione dei soli parametri} della rete. Con la cross-entropy il discorso non cambia: cambiano soltanto i nodi che seguono l'output layer.
+
+Le copie condividono i pesi, quindi ogni peso compare in $m$ punti del grafo. Per il caso 2 i gradienti delle copie si sommano:
+\[
+\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = \sum_{t=1}^{m}\frac{\partial E_t}{\partial \vartheta_{ji}^{(l)}}
+\]
+dove indichiamo l'esempio con $t$, per non confonderlo con il nodo $i$. Possiamo quindi studiare un esempio alla volta e sommare i risultati alla fine, ed è proprio quello che farà l'algoritmo.
 
 \begin{figure}[htbp]
 \centering
@@ -398,20 +387,56 @@ Gli input e le etichette sono fissati, per cui $E$ è \textbf{una funzione dei s
   \draw (Em) -| (S);
   \draw (S) -- ++(0.8,0) node[right, font=\small] {$E$};
 \end{tikzpicture}
-\caption{La rete estesa viene replicata per ogni esempio $x^{(i)}$ del training set (tutte le copie condividono i pesi $\vartheta$). Dopo i $K$ neuroni di output si calcolano con una funzione di loss, per esempio la MSE (come figura): $\frac{1}{2}(o_k^{(i)} - y_k^{(i)})^2$, che vengono sommati prima nell'errore $E_i$ del singolo esempio e poi nell'errore complessivo $E$. Il risultato è una funzione che dipende dai soli parametri della rete.}
+\caption{La rete estesa viene replicata per ogni esempio $x^{(i)}$ del training set (tutte le copie condividono i pesi $\vartheta$). Dopo i $K$ neuroni di output si calcolano con una funzione di loss, ad esempio la MSE (come in figura): $\frac{1}{2}(o_k^{(i)} - y_k^{(i)})^2$, che vengono sommati prima nell'errore $E_i$ del singolo esempio e poi nell'errore complessivo $E$. Il risultato è una funzione che dipende dai soli parametri della rete.}
 \label{fig:rete-estesa}
 \end{figure}
 
-\subsection{Il calcolo nel singolo nodo}
-Per la discesa del gradiente ci servono le derivate dell'errore rispetto ai \textbf{pesi} $\vartheta_{ji}^{(l)}$. Il backward pass, però, finora ci ha dato le derivate rispetto agli input dei nodi. 
+\subsection{Il gradiente di un peso}
+La discesa del gradiente vuole, per ogni peso $\vartheta_{ji}^{(l)}$, la derivata $\frac{\partial E}{\partial \vartheta_{ji}^{(l)}}$. Consideriamo l'arco che collega il nodo $i$ del layer $l$ al nodo $j$ del layer $l+1$ (figura~\ref{fig:arco-peso}). Nel forward pass l'arco riceve l'attivazione $a_i^{(l)}$ e trasmette al nodo $j$ il prodotto $a_i^{(l)}\vartheta_{ji}^{(l)}$. L'arco è quindi una mul gate (figura~\ref{fig:porte}) con due input: l'attivazione del nodo $i$ e il peso.
 
-Ogni nodo della rete estesa esegue un calcolo \textbf{locale}, ovvero usa solo i valori che riceve dai nodi vicini. Consideriamo un nodo con primitiva $F$ che riceve due input $x_1$ e $x_2$ lungo archi di peso $w_1$ e $w_2$ (figura~\ref{fig:nodo-locale}, a sinistra). Nel forward pass il nodo restituisce $z = F(w_1x_1, w_2x_2)$. Inoltre memorizza nella metà sinistra le derivate parziali di $F$ rispetto a ciascun input\footnote{Quando la primitiva ha più variabili, la metà sinistra del B-diagram contiene una derivata parziale per ogni input, e non più una sola derivata come nei casi visti finora.}.
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=Stealth, font=\scriptsize]
+  % arco i -> j della rete estesa
+  \node[draw, circle, inner sep=1pt, font=\small] (ai) at (0,0) {$a_i^{(l)}$};
+  \node[bnode, minimum height=12mm, font=\normalsize] (j) at (3.4,0) {$f'$ \nodepart{two} $f$};
+  \draw (ai) -- node[above, fwd] {$a_i^{(l)}\vartheta_{ji}^{(l)}$} node[below, bwd] {$\delta_j^{(l+1)}$} (j.west);
+  \draw (j.east) -- ++(0.8,0) node[right, font=\small] {$\cdots\ E$};
+  \node[TextGray, align=center] at (0,-1.1) {nodo $i$\\(layer $l$)};
+  \node[TextGray, align=center] at (3.4,-1.1) {nodo $j$\\(layer $l+1$)};
+  \node[font=\small] at (1.7,1.25) {$\dfrac{\partial E}{\partial \vartheta_{ji}^{(l)}} = {\color{Accent}a_i^{(l)}}\,{\color{red!70!black}\delta_j^{(l+1)}}$};
+\end{tikzpicture}
+\caption{L'arco della rete estesa con peso $\vartheta_{ji}^{(l)}$. Nel forward pass (in verde petrolio) porta $a_i^{(l)}\vartheta_{ji}^{(l)}$ al nodo $j$, che ha primitiva $f$ e derivata $f'$. Nel backward pass (in rosso) gli arriva l'errore del nodo $j$. Il gradiente del peso è il prodotto dei due valori: $a_i^{(l)}\delta_j^{(l+1)}$.}
+\label{fig:arco-peso}
+\end{figure}
 
-Nel backward pass arriva da destra il gradiente $\frac{\partial L}{\partial z}$, dove $L$ è una generica loss (nella rete estesa sarà l'errore $E$). Il nodo trasmette verso ogni input:
+Nel backward pass all'arco arriva da destra il gradiente calcolato all'ingresso del nodo $j$, detto \textbf{errore propagato all'indietro} (backpropagated error):
 \[
-\frac{\partial L}{\partial x_1} = \frac{\partial L}{\partial z}\,\frac{\partial F}{\partial x_1}\,w_1, \qquad \frac{\partial L}{\partial x_2} = \frac{\partial L}{\partial z}\,\frac{\partial F}{\partial x_2}\,w_2
+\tilde{\delta}_{ji}^{(l)} = \frac{\partial E}{\partial\, a_i^{(l)}\vartheta_{ji}^{(l)}}.
 \]
-dove $\frac{\partial F}{\partial x_1}$ indica la derivata parziale di $F$ rispetto al suo primo argomento. Sono esattamente i casi 1 e 3 visti prima: si moltiplica per la derivata memorizzata e per il peso dell'arco.
+La mul gate scambia il gradiente, quindi verso il peso lo moltiplica per l'altro input, ovvero $a_i^{(l)}$. Lo stesso risultato si ottiene con la chain rule, ricordando che $a_i^{(l)}$ è stato calcolato nel forward pass ed è quindi una \textbf{costante}:
+\[
+\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = \frac{\partial\, a_i^{(l)}\vartheta_{ji}^{(l)}}{\partial \vartheta_{ji}^{(l)}}\,\frac{\partial E}{\partial\, a_i^{(l)}\vartheta_{ji}^{(l)}} = a_i^{(l)}\,\tilde{\delta}_{ji}^{(l)}.
+\]
+
+Possiamo semplificare ancora. Il nodo $j$ prima somma i propri input, ottenendo $z_j^{(l+1)}$, e poi applica l'attivazione. La somma è una add gate, quindi distribuisce lo stesso gradiente a tutti gli archi che entrano in $j$: $\tilde{\delta}_{ji}^{(l)}$ non dipende da $i$, ed è la derivata dell'errore rispetto a $z_j^{(l+1)}$. Basta quindi un solo errore per nodo:
+\[
+\delta_j^{(l+1)} = \frac{\partial E}{\partial z_j^{(l+1)}}, \qquad \frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = a_i^{(l)}\,\delta_j^{(l+1)}
+\]
+ovvero, in forma matriciale, $\frac{\partial E}{\partial \vartheta^{(l)}} = \delta^{(l+1)}\big(a^{(l)}\big)^T$, che ha la stessa dimensione di $\vartheta^{(l)}$, ovvero $s_{l+1} \times (s_l + 1)$.\footnote{La stessa formula si trova anche in forma compatta come $a^{(l)} \mathbin{.*} \delta^{(l+1)}$.}
+
+Il gradiente di un peso è quindi \textbf{l'attivazione che entra nell'arco, moltiplicata per l'errore del nodo in cui l'arco arriva}. Ad esempio, con $a_i^{(l)} = 0.5$ e $\delta_j^{(l+1)} = -0.2$ la derivata vale $-0.1$: aumentando il peso l'errore diminuisce, quindi la discesa del gradiente lo aumenterà.
+
+Il primo fattore è già noto dopo il forward pass. Resta da calcolare $\delta_j$ per ogni nodo, ed è l'oggetto della prossima sezione.
+
+\subsection{L'errore di un nodo}
+Per calcolare gli errori guardiamo l'altro lato della mul gate: verso il nodo $i$ il gradiente viene moltiplicato per il peso dell'arco. Vediamo prima cosa succede in un singolo nodo, senza indici di layer.
+
+Consideriamo un nodo con primitiva $F$ che riceve gli output $o_1$ e $o_2$ di due nodi precedenti, lungo archi di peso $w_1$ e $w_2$ (figura~\ref{fig:nodo-locale}). Nel forward pass il nodo restituisce $z = F(w_1o_1, w_2o_2)$ e memorizza le derivate parziali di $F$ rispetto a ciascun argomento\footnote{Quando la primitiva ha più variabili, la metà sinistra del B-diagram contiene una derivata parziale per ogni input, e non più una sola derivata come nei casi visti finora.}. Nel backward pass gli arriva da destra $\frac{\partial L}{\partial z}$, dove $L$ è una generica loss (nella rete estesa sarà l'errore $E$), e verso $o_1$ trasmette:
+\[
+\frac{\partial L}{\partial o_1} = \underbrace{\frac{\partial L}{\partial z}\,\frac{\partial F}{\partial (w_1o_1)}}_{\text{ingresso del nodo}}\,w_1
+\]
+ovvero i casi 1 e 3: prima la derivata memorizzata, poi il peso dell'arco. Lo stesso vale per $o_2$. Il termine sotto la parentesi è il gradiente all'ingresso del nodo, lo stesso che nella sezione precedente abbiamo moltiplicato per $o_1$ per ottenere il gradiente del peso.
 
 \begin{figure}[htbp]
 \centering
@@ -420,69 +445,39 @@ dove $\frac{\partial F}{\partial x_1}$ indica la derivata parziale di $F$ rispet
   \draw[thick, rounded corners=14pt] (0,-1.2) rectangle (3,1.2);
   \draw[thick] (1.5,-1.2) -- (1.5,1.2);
   \draw[thick] (0,0) -- (1.5,0);
-  \node[Accent, font=\small] at (0.75,0.55) {$\dfrac{\partial F}{\partial x_1}$};
-  \node[Accent, font=\small] at (0.75,-0.55) {$\dfrac{\partial F}{\partial x_2}$};
+  \node[Accent] at (0.75,0.55) {$\dfrac{\partial F}{\partial (w_1o_1)}$};
+  \node[Accent] at (0.75,-0.55) {$\dfrac{\partial F}{\partial (w_2o_2)}$};
   \node[font=\large] at (2.25,0) {$F$};
-  \draw (-1.4,1.4) node[left, font=\small] {$x_1$} -- node[above, sloped, fwd] {$w_1$} (0,0.6);
-  \draw (-1.4,-1.4) node[left, font=\small] {$x_2$} -- node[below, sloped, fwd] {$w_2$} (0,-0.6);
+  \draw (-1.4,1.4) node[left, font=\small] {$o_1$} -- node[above, sloped, fwd] {$w_1$} (0,0.6);
+  \draw (-1.4,-1.4) node[left, font=\small] {$o_2$} -- node[below, sloped, fwd] {$w_2$} (0,-0.6);
   \draw (3,0) -- (4.2,0);
   \node[fwd, above] at (3.6,0.05) {$z$};
   \node[bwd, below] at (3.6,-0.05) {$\dfrac{\partial L}{\partial z}$};
-  \node[bwd, anchor=east] at (-0.4,0.6) {$\dfrac{\partial L}{\partial x_1}$};
-  \node[bwd, anchor=east] at (-0.4,-0.6) {$\dfrac{\partial L}{\partial x_2}$};
+  \node[bwd, anchor=east] at (-0.4,0.6) {$\dfrac{\partial L}{\partial o_1}$};
+  \node[bwd, anchor=east] at (-0.4,-0.6) {$\dfrac{\partial L}{\partial o_2}$};
 \end{tikzpicture}
-\hspace{0.6cm}
-\begin{tikzpicture}[>=Stealth, font=\scriptsize]
-  % arco i -> j della rete estesa
-  \node[draw, circle, inner sep=1pt, font=\small] (oi) at (0,0) {$o_i^{(l)}$};
-  \node[bnode, minimum height=12mm, font=\normalsize] (j) at (3.4,0) {$f'$ \nodepart{two} $f$};
-  \draw (oi) -- node[above, fwd] {$o_i^{(l)}\vartheta_{ji}^{(l)}$} node[below, bwd] {$\tilde{\delta}_{ji}^{(l)}$} (j.west);
-  \draw (j.east) -- ++(0.8,0) node[right, font=\small] {$\cdots\ E$};
-  \node[TextGray, align=center] at (0,-1.1) {nodo $i$\\(layer $l$)};
-  \node[TextGray, align=center] at (3.4,-1.1) {nodo $j$\\(layer $l+1$)};
-  \node[font=\small] at (1.7,1.25) {$\dfrac{\partial E}{\partial \vartheta_{ji}^{(l)}} = {\color{Accent}o_i^{(l)}}\,{\color{red!70!black}\tilde{\delta}_{ji}^{(l)}}$};
-\end{tikzpicture}
-\caption{A sinistra, il calcolo locale in un nodo con primitiva $F$ e due input pesati: in verde petrolio i valori del forward pass e le derivate memorizzate, in rosso i gradienti del backward pass. A destra, l'arco della rete estesa con peso $\vartheta_{ji}^{(l)}$. Nel forward pass porta $o_i^{(l)}\vartheta_{ji}^{(l)}$ al nodo $j$, che ha primitiva $f$ e derivata $f'$. Nel backward pass gli arriva il gradiente $\tilde{\delta}_{ji}^{(l)}$. Il gradiente del peso è il prodotto dei due valori: $o_i^{(l)}\tilde{\delta}_{ji}^{(l)}$.}
+\caption{Il calcolo locale in un nodo con primitiva $F$ che riceve gli output $o_1$ e $o_2$ di due nodi precedenti, lungo archi di peso $w_1$ e $w_2$: in verde petrolio i valori del forward pass e le derivate memorizzate, in rosso i gradienti del backward pass.}
 \label{fig:nodo-locale}
 \end{figure}
 
-In questo modo otteniamo le derivate rispetto agli input $x_1$ e $x_2$, ma a noi servono quelle rispetto ai pesi. Torniamo quindi alla rete estesa e consideriamo il parametro $\vartheta_{ji}^{(l)}$, che collega il nodo $i$ del layer $l$ al nodo $j$ del layer $l+1$ (figura~\ref{fig:nodo-locale}, a destra). Indichiamo con $o_i^{(l)}$ l'output del nodo $i$ e con $f$ la primitiva del nodo $j$ (in un MLP, la somma pesata dei suoi input seguita dall'attivazione).
-
-Lungo l'arco, il peso compare solo nel prodotto $o_i^{(l)}\vartheta_{ji}^{(l)}$, ovvero nel valore che arriva al nodo $j$. La derivata dell'errore rispetto a questo valore ce la dà già il backward pass: è il gradiente che arriva all'ingresso del nodo $j$, prima che l'arco lo moltiplichi per il peso. Lo chiamiamo \textbf{errore propagato all'indietro} (backpropagated error) fino al nodo $j$:
+Torniamo alla rete e calcoliamo $\delta_i^{(l)}$, seguendo il backward pass dal layer $l+1$ al nodo $i$. Il nodo $i$ invia la propria attivazione a tutti i nodi $k$ del layer successivo, quindi riceve un contributo da ognuno: l'errore $\delta_k^{(l+1)}$ moltiplicato per il peso dell'arco (caso 3). I contributi si sommano (caso 2) e il risultato viene moltiplicato per la derivata memorizzata nel nodo (caso 1):
 \[
-\tilde{\delta}_{ji}^{(l)} = \frac{\partial E}{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}}.
+\delta_i^{(l)} = f'\big(z_i^{(l)}\big)\sum_{k=1}^{s_{l+1}}\vartheta_{ki}^{(l)}\,\delta_k^{(l+1)}
+\qquad \Longrightarrow \qquad
+\delta^{(l)} = \big(\vartheta^{(l)}\big)^T\delta^{(l+1)} \odot f'\big(z^{(l)}\big)
 \]
+dove $\odot$ indica il prodotto elemento per elemento (prodotto di Hadamard).
 
-Il valore $o_i^{(l)}$ è già stato calcolato durante il forward pass, quindi nel backward pass è una \textbf{costante}. Per la chain rule possiamo scrivere:
-\[
-\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = \frac{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}}{\partial \vartheta_{ji}^{(l)}}\,\frac{\partial E}{\partial\, o_i^{(l)}\vartheta_{ji}^{(l)}} = o_i^{(l)}\,\tilde{\delta}_{ji}^{(l)}.
-\]
-In altre parole, \textbf{il gradiente di un peso è il valore che entra nell'arco nel forward pass, moltiplicato per il gradiente che arriva in fondo all'arco nel backward pass}.
+Il vettore $\big(\vartheta^{(l)}\big)^T\delta^{(l+1)}$ ha $s_l + 1$ componenti: la prima corrisponde al bias, che non riceve input, e viene scartata. Non si calcola invece $\delta^{(1)}$, perché l'input è un dato e non ha errore.
 
-È il comportamento della mul gate (figura~\ref{fig:porte}). L'arco calcola il prodotto $o_i^{(l)}\cdot\vartheta_{ji}^{(l)}$, quindi verso il peso il gradiente viene moltiplicato per l'altro input, $o_i^{(l)}$. Verso il nodo $i$ viene invece moltiplicato per $\vartheta_{ji}^{(l)}$, ed è il caso 3 che conosciamo già.
-
-Ad esempio, supponiamo che nel forward pass il nodo $i$ restituisca $o_i^{(l)} = 0.5$ e che nel backward pass al nodo $j$ arrivi $\tilde{\delta}_{ji}^{(l)} = -0.2$. La derivata vale allora $0.5 \cdot (-0.2) = -0.1$: aumentando il peso l'errore diminuisce, quindi la discesa del gradiente aumenterà il peso.
-
-Ne consegue che il gradiente di ogni peso si calcola in modo molto semplice, e si può usare direttamente nella discesa del gradiente:
-\[
-\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = o_i^{(l)}\,\tilde{\delta}_{ji}^{(l)} \qquad \Longrightarrow \qquad \Delta\vartheta_{ji}^{(l)} = -\alpha\, o_i^{(l)}\,\tilde{\delta}_{ji}^{(l)}
-\]
-dove $\alpha$ è il learning rate. Questo si può fare per ogni parametro della rete. In pratica, durante il training ogni nodo $j$ conserva i valori di $f$ e $f'$ calcolati nel forward pass e il gradiente $\tilde{\delta}_{ji}^{(l)}$ calcolato nel backward pass, mentre $o_i^{(l)}$ si trova nel nodo $i$. Basta quindi un forward pass e un backward pass per avere tutte le derivate.
-
-\begin{osservazione}
-In una rete multistrato il nodo $j$ prima somma i propri input e poi applica l'attivazione. La derivata della somma rispetto a ciascun input vale 1, per cui $\tilde{\delta}_{ji}^{(l)}$ è uguale per tutti gli archi che entrano nel nodo $j$: dipende solo da $j$ e non da $i$. Per questo motivo, da qui in avanti, scriveremo un solo errore per nodo, $\delta_j^{(l+1)}$, e la formula diventa:
-\[
-\frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = a_i^{(l)}\,\delta_j^{(l+1)}
-\]
-dove $a_i^{(l)} = o_i^{(l)}$ è l'attivazione del nodo $i$, con la stessa notazione del capitolo~\ref{ch:ripasso}.
-\end{osservazione}
+Ogni errore dipende solo da quelli del layer successivo, quindi gli errori si calcolano a ritroso, partendo dall'output layer. Serve però un punto di partenza, ovvero $\delta^{(L)}$.
 
 \subsection{L'ultimo layer: softmax e cross-entropy}
-Nel caso categorico l'output è un softmax:
+Per un singolo esempio l'errore dell'output layer è $\delta_i^{(L)} = \frac{\partial E}{\partial z_i}$, dove $z = z^{(L)}$ è il vettore dei logit ed $E$ è la cross-entropy:
 \[
-\hat{y}_i = \frac{e^{z_i}}{\Sigma_K} \qquad \forall i = 1, \dots, K, \qquad \text{dove } \Sigma_K = \sum_{k=1}^{K}e^{z_k}
+E = -\sum_{k=1}^{K}y_k\log(\hat{y}_k), \qquad \hat{y}_i = \frac{e^{z_i}}{\Sigma_K}, \qquad \Sigma_K = \sum_{k=1}^{K}e^{z_k}
 \]
-e $z$ è il vettore dei logit. Per usare il softmax in una rete dobbiamo calcolarne la derivata, ovvero $\frac{\partial \hat{y}_i}{\partial z_j}$ per ogni coppia $i, j$. Ci sono due casi:
+dove $\hat{y}$ è l'output del softmax e $y$ l'etichetta one-hot del pattern $x$. Nel capitolo~\ref{ch:ripasso} abbiamo anticipato che vale $\hat{y}_i - y_i$: ricaviamolo. Nel backward pass la costante 1 attraversa prima la cross-entropy e poi il softmax, quindi ci serve per prima cosa la derivata del softmax, $\frac{\partial \hat{y}_i}{\partial z_j}$ per ogni coppia $i, j$. Ci sono due casi:
 \begin{itemize}
     \item \textbf{Se $i = j$}: anche il numeratore dipende da $z_i$, e
     \[
@@ -494,21 +489,22 @@ e $z$ è il vettore dei logit. Per usare il softmax in una rete dobbiamo calcola
     \]
 \end{itemize}
 
-Consideriamo ora la cross-entropy, dove $\hat{y}$ è l'output del softmax e $y$ l'etichetta one-hot del pattern $x$:
-\[
-L = -\sum_{k=1}^{K}y_k\log(\hat{y}_k).
-\]
-Deriviamo rispetto al logit $z_i$, separando il termine $k = i$ da tutti gli altri e usando le due derivate appena calcolate:
+Deriviamo ora la cross-entropy rispetto al logit $z_i$, separando il termine $k = i$ da tutti gli altri e usando le due derivate appena calcolate:
 \[
 \begin{aligned}
-\frac{\partial L}{\partial z_i} &= -\sum_{k=1}^{K}y_k\frac{1}{\hat{y}_k}\frac{\partial \hat{y}_k}{\partial z_i}
+\frac{\partial E}{\partial z_i} &= -\sum_{k=1}^{K}y_k\frac{1}{\hat{y}_k}\frac{\partial \hat{y}_k}{\partial z_i}
 = -\frac{y_i}{\hat{y}_i}\,\hat{y}_i(1 - \hat{y}_i) - \sum_{k \neq i}\frac{y_k}{\hat{y}_k}\big(-\hat{y}_k\hat{y}_i\big) \\
 &= -y_i + y_i\hat{y}_i + \sum_{k \neq i}y_k\hat{y}_i
 = -y_i + \hat{y}_i\sum_{k=1}^{K}y_k = \hat{y}_i - y_i.
 \end{aligned}
 \]
+Quindi $\delta^{(L)} = a^{(L)} - y$: l'errore dell'output layer è la differenza tra le probabilità predette e l'etichetta one-hot, e da qui parte la ricorsione della sezione precedente.
 
-\subsection{Forward e backward pass}
+\subsection{L'algoritmo di backpropagation}
+\begin{definizione}[Backpropagation]
+La \textbf{backpropagation} è l'algoritmo che calcola il gradiente della funzione di costo $J(\vartheta)$ rispetto a tutti i parametri $\vartheta$ di una rete feedforward (pesi e bias), applicando la chain rule in modo ricorsivo, dall'ultimo layer verso il primo.
+\end{definizione}
+
 Il training di una rete per la classificazione multiclasse segue questi passi:
 \begin{enumerate}
     \item Inizializzazione dei parametri, con il symmetry breaking.
@@ -565,7 +561,7 @@ z_j^{(2)} = \vartheta_{j0}^{(1)} + \vartheta_{j1}^{(1)}x_1 + \vartheta_{j2}^{(1)
 Nell'ultimo layer $f$ è il softmax. Come nel B-diagram, durante il forward pass conviene memorizzare anche le derivate $f'\big(z^{(l)}\big)$, che serviranno nel backward pass.
 
 \paragraph{Backpropagation.}
-Si parte dall'errore dell'output layer, che abbiamo appena calcolato per softmax e cross-entropy, e si torna indietro un layer alla volta:
+Si parte dall'errore dell'output layer e si applica la ricorsione un layer alla volta:
 \[
 \begin{aligned}
 \delta^{(4)} &= a^{(4)} - y^{(i)}, \\
@@ -573,28 +569,9 @@ Si parte dall'errore dell'output layer, che abbiamo appena calcolato per softmax
 \delta^{(2)} &= \big(\vartheta^{(2)}\big)^T\delta^{(3)} \odot f'\big(z^{(2)}\big)
 \end{aligned}
 \]
-dove $\odot$ indica il prodotto elemento per elemento (prodotto di Hadamard). Non si calcola $\delta^{(1)}$, perché l'input è un dato e non ha errore.
+e da questi le derivate $\frac{\partial E}{\partial \vartheta^{(l)}} = \delta^{(l+1)}\big(a^{(l)}\big)^T$ per $l = 1, 2, 3$. Ad esempio, $\big(\vartheta^{(3)}\big)^T \in \mathbb{R}^{4 \times 3}$ e $\delta^{(4)} \in \mathbb{R}^3$, quindi il prodotto ha 4 componenti: scartata quella del bias, ne restano 3, una per neurone, compatibili con $f'\big(z^{(3)}\big)$.
 
-Controlliamo le dimensioni per $\delta^{(3)}$. La matrice $\vartheta^{(3)}$ mappa i 4 valori del layer 3 (bias compreso) nei 3 neuroni di output, quindi $\big(\vartheta^{(3)}\big)^T \in \mathbb{R}^{4 \times 3}$. Moltiplicata per $\delta^{(4)} \in \mathbb{R}^3$ restituisce un vettore di 4 componenti. La prima corrisponde al bias, che non ha input da cui ricevere l'errore, e viene scartata: ne restano 3, una per neurone, compatibili con $f'\big(z^{(3)}\big)$.
-
-La componente $j$-esima vale:
-\[
-\Big[\big(\vartheta^{(3)}\big)^T\delta^{(4)}\Big]_j = \vartheta_{1j}^{(3)}\delta_1^{(4)} + \vartheta_{2j}^{(3)}\delta_2^{(4)} + \vartheta_{3j}^{(3)}\delta_3^{(4)}
-\]
-ovvero la somma degli errori dei nodi a cui il neurone $j$ è collegato, ciascuno moltiplicato per il peso dell'arco. Sono di nuovo i casi 2 e 3 del B-diagram: i rami si sommano e i pesi moltiplicano. Il prodotto per $f'\big(z_j^{(3)}\big)$ corrisponde invece al caso 1, la derivata memorizzata nel nodo.
-
-Una volta ottenuti gli errori, le derivate rispetto ai parametri si ricavano come visto per il singolo nodo:
-\[
-\frac{\partial J(\vartheta)}{\partial \vartheta_{ji}^{(l)}} = a_i^{(l)}\,\delta_j^{(l+1)}, \qquad l = 1, 2, 3
-\]
-ovvero, in forma matriciale, $\frac{\partial J}{\partial \vartheta^{(l)}} = \delta^{(l+1)}\big(a^{(l)}\big)^T$.\footnote{La stessa formula si trova anche in forma compatta come $a^{(l)} \mathbin{.*} \delta^{(l+1)}$. Il prodotto $\delta^{(l+1)}\big(a^{(l)}\big)^T$ ha esattamente la dimensione di $\vartheta^{(l)}$, ovvero $s_{l+1} \times (s_l + 1)$.} Qui stiamo considerando un solo esempio e trascurando la regolarizzazione: l'algoritmo completo aggiunge entrambe le cose.
-
-\subsection{L'algoritmo di backpropagation}
-\begin{definizione}[Backpropagation]
-La \textbf{backpropagation} è l'algoritmo che calcola il gradiente della funzione di costo $J(\vartheta)$ rispetto a tutti i parametri $\vartheta$ di una rete feedforward (pesi e bias), applicando la chain rule in modo ricorsivo, dall'ultimo layer verso il primo.
-\end{definizione}
-
-Mettendo insieme forward e backward pass su tutto il training set si ottiene l'algoritmo~\ref{alg:backprop}. Per ogni esempio si accumulano le derivate in delle matrici $\Delta^{(l)}$, della stessa dimensione di $\vartheta^{(l)}$. Alla fine si fa la media e si aggiunge la regolarizzazione, ottenendo le matrici $D^{(l)}$.
+Su tutto il training set si ottiene l'algoritmo~\ref{alg:backprop}. Come visto per la rete estesa, i gradienti dei singoli esempi si sommano: l'algoritmo li accumula in delle matrici $\Delta^{(l)}$, della stessa dimensione di $\vartheta^{(l)}$, e alla fine fa la media e aggiunge la regolarizzazione, ottenendo le matrici $D^{(l)}$.
 
 \begin{algorithm}[htbp]
 \caption{Backpropagation}\label{alg:backprop}
