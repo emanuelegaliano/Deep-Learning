@@ -338,11 +338,11 @@ y \in \left\{ \begin{bmatrix} 1 \\ 0 \\ 0 \end{bmatrix}, \begin{bmatrix} 0 \\ 1 
 
 A seconda del task si usano due funzioni di costo. Nel caso \textbf{binario e multi-label} (un esempio può appartenere a più classi) ogni neurone di output è una regressione logistica indipendente, e si sommano le cross-entropy binarie:
 \[
-J(\vartheta) = -\frac{1}{m}\sum_{i=1}^{m}\sum_{k=1}^{K}\Big[y_k^{(i)}\log\big(h_\vartheta(x^{(i)})\big)_k + \big(1 - y_k^{(i)}\big)\log\Big(1 - \big(h_\vartheta(x^{(i)})\big)_k\Big)\Big]
+J(\vartheta) = -\frac{1}{m}\sum_{i=1}^{m}\sum_{k=1}^{K}\Big[y_k^{(i)}\log\Big(\big(h_\vartheta(x^{(i)})\big)_k\Big) + \big(1 - y_k^{(i)}\big)\log\Big(1 - \big(h_\vartheta(x^{(i)})\big)_k\Big)\Big]
 \]
 dove $\big(h_\vartheta(x^{(i)})\big)_k$ è la $k$-esima componente dell'output della rete. Nel caso \textbf{categorico}, invece, ogni esempio ha una sola classe, l'output layer è un softmax e si usa la cross-entropy:
 \[
-J(\vartheta) = -\frac{1}{m}\sum_{i=1}^{m}\sum_{k=1}^{K} y_k^{(i)}\log\big(h_\vartheta(x^{(i)})\big)_k.
+J(\vartheta) = -\frac{1}{m}\sum_{i=1}^{m}\sum_{k=1}^{K} y_k^{(i)}\log\Big(\big(h_\vartheta(x^{(i)})\big)_k\Big).
 \]
 In entrambi i casi l'obiettivo è minimizzare $J(\vartheta)$ con la discesa del gradiente, per cui ci servono le derivate
 \[
