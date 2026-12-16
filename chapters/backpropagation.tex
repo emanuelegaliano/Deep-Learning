@@ -504,7 +504,7 @@ Partiamo dall'errore $E$ e procediamo a ritroso lungo la rete, calcolando in ogn
 \label{fig:agg-passo-4}
 \end{figure}
 
-Una volta immesso il valore $1$ dobbiamo calcolare il secondo backward pass, che consiste nel calcolare la derivata dell'errore (dove scrivere $\partial L$ o $\partial E$ viene considerato identico) rispetto a $z$ (figura~\ref{fig:agg-passo-5}). Il nodo della loss moltiplica l'1 ricevuto da destra per la parziale memorizzata rispetto a $z$, e trasmette all'indietro $\partial E/\partial z$. La ground truth non è un parametro, quindi verso $y$ non serve propagare niente.
+Una volta immesso il valore $1$ dobbiamo calcolare il valore nel secondo backward pass, che consiste nel calcolare la derivata dell'errore (dove scrivere $\partial L$ o $\partial E$ viene considerato identico) rispetto a $z$ (figura~\ref{fig:agg-passo-5}). Il nodo della loss moltiplica l'1 ricevuto da destra per la parziale memorizzata rispetto a $z$, e trasmette all'indietro $\partial E/\partial z$. La ground truth non è un parametro, quindi verso $y$ non serve propagare niente.
 
 \begin{figure}[htbp]
 \centering
@@ -605,6 +605,61 @@ Possiamo fare un ragionamento analogo al backward precedente per questo backward
 \label{fig:agg-passo-7}
 \end{figure}
 
+\subsection{Gradient Descent Update}\label{sec:gradient-descent-update}
+Una volta calcolate tutte le derivate dell'errore rispetto a ogni peso, possiamo aggiornare i pesi della rete con la discesa del gradiente:
+\[
+\vartheta_{ji}^{(l)} \leftarrow \vartheta_{ji}^{(l)} - \alpha \frac{\partial E}{\partial \vartheta_{ji}^{(l)}} = \vartheta_{ji}^{(l)} - \alpha\,\delta_{ji}^{(l)}\,o_i^{(l-1)},
+\]
+dove $\alpha$ è il learning rate. In questo modo, ogni peso viene aggiornato in base al contributo che ha dato all'errore complessivo della rete.
+
+\section{Algoritmo della backpropagation}\label{sec:algoritmo-backpropagation}
+Prima di introdurre lo pseudocodice della backpropagation,scriviamo in forma vettoriale dei calcoli. In particolare, considerando il layer $l$, con pesi $\vartheta^{(l)}$ e logit $z^{(l)}$, possiamo scrivere l'aggiornamento dell'errore propagato all'indietro come:
+\[
+\delta^{(l)} = (\vartheta^{(l)})^T \delta^{(l+1)} \odot f'(z^{(l)}),
+\]
+dove $\odot$ indica il prodotto elemento per elemento (Hadamard product) e si utilizza perché ogni neurone del layer $l$ riceve in ingresso la somma pesata dei $\delta$ del layer successivo, moltiplicata per la derivata della funzione di attivazione rispetto al logit $z^{(l)}$.
+
+Definiamo anche la notazione $\Delta^{(l)}_{ji}$ come la variabile di accumulo dei gradienti rispetto a tutti gli esempi $t=1, \dots, m$:
+\[
+\Delta^{(l)}_{ji} = \sum_{t=1}^{m} \frac{\partial E_t}{\partial \vartheta_{ji}^{(l)}} = \sum_{t=1}^{m} \delta_{ji}^{(l)} f(z^{(l-1)}_i).
+\]
+
+Inoltre, chiamiamo $D^{(l)}_{ji}$ il gradiente finale rispetto al peso $\vartheta^{(l)}_{ji}$, calcolato come media su tutti gli esempi e con l'aggiunta del termine di regolarizzazione L2 (Weight Decay):
+\[
+D^{(l)}_{ji} = \frac{1}{m}\Big(\Delta^{(l)}_{ji} + \lambda\vartheta^{(l)}_{ji}\Big),
+\]
+dove $\lambda$ è il coefficiente di regolarizzazione e viene applicato solo ai pesi e non ai bias (per i quali $j=0$).
+
+\begin{algorithm}[htbp]
+\caption{Backpropagation Algorithm}\label{alg:backprop}
+\begin{algorithmic}[1]
+\State \textbf{Input:} Training set $\{(x^{(i)}, y^{(i)})\}_{i=1}^{m}$
+\State \textbf{Inizializzazione:} $\Delta_{j,i}^{(l)} = 0 \quad \forall\, i, j, l$
+\State
+\For{$t = 1$ \textbf{to} $m$} \Comment{Per ogni esempio}
+    \State $a^{(1)} = x^{(t)}$
+    \State \textbf{Forward Propagation:} calcola $a^{(2)}, \dots, a^{(L)}$
+    \State
+    \State $\delta^{(L)} = a^{(L)} - y^{(t)}$ \Comment{Errore sull'output}
+    \For{$l = L-1$ \textbf{down to} $2$}
+        \State $\delta^{(l)} = (\vartheta^{(l)})^T \delta^{(l+1)} \odot f'(z^{(l)})$
+    \EndFor
+    \State
+    \State \textbf{Accumulo Gradienti:}
+    \For{$l = 1$ \textbf{to} $L-1$}
+        \State $\Delta_{j,i}^{(l)} = \Delta_{j,i}^{(l)} + a_i^{(l)}\delta_j^{(l+1)}$
+    \EndFor
+\EndFor
+\State
+\State $D_{j,i}^{(l)} = \frac{1}{m}\Big(\Delta_{j,i}^{(l)} + \lambda\vartheta_{j,i}^{(l)}\Big) \quad \forall\, i, j, l$ \Comment{Nota: $\lambda = 0$ se $j = 0$ (bias)}
+\State \textbf{Output:} Gradienti $D^{(l)}$
+\end{algorithmic}
+\end{algorithm}
+
+L'algoritmo~\ref{alg:backprop} calcola il gradiente della funzione di costo rispetto ai parametri della rete iterando su tutti gli $m$ esempi del training set. Per ogni esempio, si esegue prima la Forward Propagation per ottenere le attivazioni $a^{(l)}$ di tutti i neuroni in ogni layer della rete. Successivamente, avviene il Backward Pass: si calcola l'errore $\delta^{(L)}$ sullo strato di output e lo si retropropaga ai layer precedenti, moltiplicandolo per la trasposta dei pesi $\vartheta$ e per la derivata della funzione di attivazione $f'(z)$.
+
+I contributi di ogni singolo esempio vengono accumulati nella matrice $\Delta$ seguendo la regola fondamentale per cui il gradiente locale è il prodotto dell'errore $\delta$ per l'attivazione in ingresso $a$ ($a_i^{(l)}\delta_j^{(l+1)}$). Al termine del ciclo, si calcolano i gradienti finali $D^{(l)}$ facendo la media su $m$ e aggiungendo il termine di regolarizzazione L2 (Weight Decay) $\lambda\vartheta$, applicandolo esclusivamente ai pesi e mai ai termini di bias (dove $j = 0$).
+
 \FloatBarrier
 \section*{Riferimenti}
 Il materiale visto in questo capitolo comprende:
@@ -612,4 +667,5 @@ Il materiale visto in questo capitolo comprende:
     \item Materiale visto a lezione (13 e 22 ottobre 2026).
     \item Slide del corso \emph{Backpropagation (via Computational Graphs)} e \emph{Backpropagation Algorithm}.
     \item Capitolo 7, \emph{The Backpropagation Algorithm}, del libro \citetitle{Rojas1996} \cite{Rojas1996}, in particolare la sezione 7.3 sulla rete estesa.
+    \item Appunti di \citetitle{AppuntiMateria} \cite{AppuntiMateria} sul capitolo della backpropagation.
 \end{itemize}

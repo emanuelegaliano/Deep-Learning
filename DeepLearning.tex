@@ -42,6 +42,75 @@
   fwd/.style={color=Accent, font=\scriptsize},
   bwd/.style={color=red!70!black, font=\scriptsize},
   flow/.style={-{Stealth[length=2mm]}, thick},
+  param/.style={color=ObsColor, font=\scriptsize},
+}
+
+% nodo di un B-diagram con due input: a sinistra le due parziali, una per input, a destra la funzione
+% \bdiag[stile del bordo]{nome}{(x,y)}{larghezza sinistra}{larghezza destra}{parziale alta}{parziale bassa}{funzione}
+% definisce le coordinate nome-in1, nome-in2 (le due celle a sinistra), nome-out, nome-top e nome-bot
+\newcommand{\bdiag}[8][]{%
+  \begin{scope}[shift={#3}]
+    \draw[rounded corners=8pt, #1] (-#4,-0.95) rectangle (#5,0.95);
+    \draw[#1] (0,-0.95) -- (0,0.95);
+    \draw[#1] (-#4,0) -- (0,0);
+    \node[font=\scriptsize] at ({-#4/2},0.475) {#6};
+    \node[font=\scriptsize] at ({-#4/2},-0.475) {#7};
+    \node[font=\scriptsize, align=center] at ({#5/2},0) {#8};
+    \coordinate (#2-in1) at (-#4,0.475);
+    \coordinate (#2-in2) at (-#4,-0.475);
+    \coordinate (#2-out) at (#5,0);
+    \coordinate (#2-top) at ({#5/2},0.95);
+    \coordinate (#2-bot) at ({#5/2},-0.95);
+  \end{scope}%
+}
+
+% rete della sezione sull'aggiornamento dei parametri (capitolo sulla backpropagation)
+% \aggnet[nodi calcolati]{stile hidden layer}{stile nodo di regressione}{stile nodo della loss}
+% nodi calcolati: 1 hidden layer, 2 anche il nodo di regressione, 3 anche la loss (passi di forward),
+% 4 tutti (default, backward). Le parziali dei nodi non ancora calcolati restano vuote,
+% quelle appena calcolate sono in verde petrolio.
+% archi: (x1)--(h1-in1), (x2)--(h1-in2), (x1)--(h2-in1), (x2)--(h2-in2), (h1-out)--(out-in1), (h2-out)--(out-in2), (out-out)--(loss-in1)
+\newcommand{\aggpart}[2]{\ifnum#1>\aggknown\relax\else\ifnum#1=\aggknown\relax\textcolor{Accent}{#2}\else#2\fi\fi}
+\newcommand{\aggnet}[4][4]{%
+  \def\aggknown{#1}%
+  \node (x1) at (0,2.1) {$x_1$};
+  \node (x2) at (0,-2.1) {$x_2$};
+  \bdiag[#2]{h1}{(3.95,2.1)}{1.6}{1.8}
+    {\aggpart{1}{$\dfrac{\partial o_1}{\partial(\vartheta_{11}^{(1)}x_1)}$}}{\aggpart{1}{$\dfrac{\partial o_1}{\partial(\vartheta_{12}^{(1)}x_2)}$}}
+    {$f(\vartheta_{11}^{(1)}x_1$\\$+\,\vartheta_{12}^{(1)}x_2)$\\[2pt]$= o_1$}
+  \bdiag[#2]{h2}{(3.95,-2.1)}{1.6}{1.8}
+    {\aggpart{1}{$\dfrac{\partial o_2}{\partial(\vartheta_{21}^{(1)}x_1)}$}}{\aggpart{1}{$\dfrac{\partial o_2}{\partial(\vartheta_{22}^{(1)}x_2)}$}}
+    {$f(\vartheta_{21}^{(1)}x_1$\\$+\,\vartheta_{22}^{(1)}x_2)$\\[2pt]$= o_2$}
+  \bdiag[#3]{out}{(8.95,0)}{1.6}{1.5}
+    {\aggpart{2}{$\dfrac{\partial z}{\partial(\vartheta_{11}^{(2)}o_1)}$}}{\aggpart{2}{$\dfrac{\partial z}{\partial(\vartheta_{12}^{(2)}o_2)}$}}
+    {$\vartheta_{11}^{(2)}o_1$\\$+\,\vartheta_{12}^{(2)}o_2$\\[2pt]$= z$}
+  \bdiag[#4]{loss}{(12.45,-0.475)}{0.9}{1.1}
+    {\aggpart{3}{$\dfrac{\partial L}{\partial z}$}}{\aggpart{3}{$\dfrac{\partial L}{\partial y}$}}
+    {$L(z,y)$\\[2pt]$= E$}
+  \draw (x1) -- (h1-in1);
+  \draw (x2) -- (h1-in2);
+  \draw (x1) -- (h2-in1);
+  \draw (x2) -- (h2-in2);
+  \draw (h1-out) -- (out-in1);
+  \draw (h2-out) -- (out-in2);
+  \draw (out-out) -- (loss-in1);
+  \node (y) at (11.0,-2.0) {$y$};
+  \node[font=\scriptsize, TextGray, below] at (y.south) {ground truth};
+  \draw (y) |- (loss-in2);
+  \draw (loss-out) -- ++(0.55,0) coordinate (Eend);
+  \node[right] at (Eend) {$E$};
+  \path (x1) -- node[pos=0.22, above, param] {$\vartheta_{11}^{(1)}$} (h1-in1);
+  \path (x2) -- node[pos=0.2, left, param] {$\vartheta_{12}^{(1)}$} (h1-in2);
+  \path (x1) -- node[pos=0.2, left, param] {$\vartheta_{21}^{(1)}$} (h2-in1);
+  \path (x2) -- node[pos=0.22, below, param] {$\vartheta_{22}^{(1)}$} (h2-in2);
+  \path (h1-out) -- node[pos=0.2, above right, param] {$\vartheta_{11}^{(2)}$} (out-in1);
+  \path (h2-out) -- node[pos=0.2, below right, param] {$\vartheta_{12}^{(2)}$} (out-in2);
+}
+
+% titolo di un passo, in alto a sinistra: \aggstep{numero}{colore}{fase}{descrizione}
+\newcommand{\aggstep}[4]{%
+  \node[anchor=west, font=\small] at (-0.2,3.9)
+    {\textcolor{TextGray}{\textbf{(#1)}}\quad\textcolor{#2}{\textbf{#3}}\quad #4};%
 }
 
 % griglie per le convoluzioni (capitolo sulle CNN)
@@ -86,6 +155,7 @@
   \draw[RuleGray] #1 rectangle ++({8*#2},{-8*#2});%
 }
 \usepackage{subcaption}
+\usepackage{placeins} % \FloatBarrier: le figure non scavalcano questo punto
 
 % figure interattive della versione web (texweb): nel PDF si stampa la figura statica
 \usepackage{texweb}
