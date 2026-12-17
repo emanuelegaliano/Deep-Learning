@@ -153,8 +153,8 @@ ovvero la cross-entropy della regressione logistica: la regressione logistica è
 \subsection{Il softmax come rete neurale}
 Il softmax segue un modello lineare, tuttavia può essere rappresentato come una rete neurale molto semplice, con un solo layer di pesi tra input e output. I suoi \emph{ingredienti} sono tre:
 \begin{enumerate}
-    \item \textbf{Modello lineare}: per ogni classe $k$ si calcola $z_k = \vartheta^{(k)T}x$.
-    \item \textbf{Logit}: si applica l'esponenziale, $e^{z_k}$.
+    \item \textbf{Modello lineare}: per ogni classe $k$ si calcola il logit $z_k = \vartheta^{(k)T}x$.
+    \item \textbf{Esponenziale}: si applica l'esponenziale, $e^{z_k}$.
     \item \textbf{Normalizzazione}: si divide per $\sum_j e^{z_j}$, ottenendo probabilità che sommano a 1.
 \end{enumerate}
 
